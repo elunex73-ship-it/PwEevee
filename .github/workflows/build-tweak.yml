@@ -32,6 +32,16 @@ jobs:
       - name: Install the tools
         run: brew install make ldid
 
+      # The flag table is generated from a Spotify binary, and the released IPA carries the same
+      # Spotify 9.2.4 the tweak is swapped into.
+      - name: Generate the flag table
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o base.ipa \
+            https://github.com/codeboy2012/PwEevee/releases/download/v3.6.0/PwEevee-3.6.0.ipa
+          python3 scripts/extract-flags.py base.ipa
+          ls -l tweak/Sources/Shared/Flags/SGFlagList.m
+
       - name: Build the tweak
         env:
           THEOS: ${{ github.workspace }}/theos
