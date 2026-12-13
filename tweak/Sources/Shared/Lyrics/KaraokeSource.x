@@ -289,6 +289,24 @@ static BOOL requestFromSpotify(NSString *trackID) {
     return YES;
 }
 
+// The sources are asked again from the first one, for a track whose last look ended with nothing: the
+// player's lyrics button does this when it is tapped and the lines are not there. A look still out is
+// left alone, so a tap cannot start a second one.
+void SGKaraokeRetryLyrics(NSString *trackID) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!trackID.length || SGKaraokeLooking(trackID)) return;
+        sg_requestGeneration[trackID] = @(sg_requestGeneration[trackID].unsignedIntegerValue + 1);
+        [sg_lyrics removeObjectForKey:trackID];
+        [sg_requested removeObject:trackID];
+        [sg_asking removeObject:trackID];
+        [sg_looking removeObject:trackID];
+        [sg_losses removeObjectForKey:trackID];
+        SGLyricsForgetTrack(trackID);
+        SGKaraokeRequestLyrics(trackID);
+        announce(trackID);
+    });
+}
+
 void SGKaraokeAskSpotifyForTiming(NSString *trackID) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (!trackID || [sg_requested containsObject:trackID]) return;

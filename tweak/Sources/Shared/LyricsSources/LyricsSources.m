@@ -363,6 +363,10 @@ static BOOL betterTexts(SGLyricsResult *merged, SGLyricsResult *fresh) {
 // name. The request routinely lands a few hundred milliseconds before the player reports the track
 // it belongs to, and a walk started in that gap passes over every source that searches by name.
 static const NSTimeInterval kNameWait = 1.5, kNamePoll = 0.1;
+// A source gets this long to answer before the walk treats it as one with nothing and goes on. Without
+// it one source that never answered kept every source after it from ever being asked, and the track
+// showed no lyrics until Spotify was restarted.
+static const NSTimeInterval kSourceWait = 8;
 
 static BOOL named(SGLyricsQuery *query) {
     return query.title.length && query.artist.length;
@@ -495,7 +499,12 @@ static void step(SGLyricsWalk *walk) {
         step(walk);
         return;
     }
-    provider.ask(query, ^(SGLyricsResult *fresh) {
+    // Answered once, whichever comes first: the source's own answer, or the wait below running out.
+    __block BOOL answered = NO;
+    NSUInteger generation = walk.generation;
+    void (^once)(SGLyricsResult *) = ^(SGLyricsResult *fresh) {
+        if (answered) return;
+        answered = YES;
         if (walk.generation != sg_generation[query.trackID].unsignedIntegerValue) return;
         learnFrom(query, fresh);
         noteCredit(fresh);
@@ -518,6 +527,13 @@ static void step(SGLyricsWalk *walk) {
             // Spotify's page names the source of its own text, which can be another than the lines'.
             merged.pageProvider = fresh.provider ?: provider.name;
         }
+        step(walk);
+    };
+    provider.ask(query, once);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kSourceWait * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (answered || generation != sg_generation[query.trackID].unsignedIntegerValue) return;
+        answered = YES;
+        SGLog(@"lyrics: %@ did not answer for %@ in %.0fs, the walk goes on", provider.key, query.trackID, kSourceWait);
         step(walk);
     });
 }

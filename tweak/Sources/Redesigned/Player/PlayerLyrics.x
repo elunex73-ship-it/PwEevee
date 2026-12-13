@@ -1070,6 +1070,9 @@ void SGRPlayerToggleLyrics(void) {
     }
     // The button can be tapped before the first lines arrive; the open is remembered until they do.
     if (!sg_open && !SGRPlayerLyricsAvailable()) {
+        // The tap asks the sources again, from the first one, so a track whose last look ended with
+        // nothing gets another walk instead of the same kept answer.
+        SGKaraokeRetryLyrics(SGKaraokePlayingTrack());
         noteBlockedOpen();
         return;
     }
