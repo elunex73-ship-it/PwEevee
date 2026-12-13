@@ -24,6 +24,7 @@
 // The geometry is re-applied on every layout pass of the units, since a new track rebuilds the
 // elements inside them, and it is undone before the player closes: the bar morphs back into a full
 // size cover, which a thumbnail would not match.
+#import <objc/runtime.h>
 #import <UIKit/UIGestureRecognizerSubclass.h>
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
@@ -43,7 +44,7 @@ static const CGFloat kTitleFade = 20;          // over how much of its end a tit
 static const CGFloat kThumbTop = 8;            // below the top of the artwork band
 static const CGFloat kLyricsTop = 20;          // between the title row and the first line
 static const CGFloat kLyricsBottom = 8;        // above the progress bar
-static const CGFloat kAloneTop = 28;           // above the first line while the lines are alone, where the header was
+static const CGFloat kAloneTop = 140;          // above the first line while the lines are alone: the header's room, kept so they sit near the middle
 static const CGFloat kAloneBottom = 56;        // below the last line's room while they are alone, clear of the bottom edge
 // The lines are a surface arriving, not something moving: they come up from just under full size as the
 // room for them opens, and go at once when it closes. An exit the eye waits through reads as a stall.
@@ -152,8 +153,15 @@ static BOOL sg_usableUnit(UIView *view);
 // not in, so the add button and the menu that rode up with it are past Spotify's own reach. Asked here
 // directly, the row answers for where it is drawn.
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    // Alone, the room is the overlay's own: its pull down puts the player back, and the controls under it
+    // are faded out of reach anyway.
+    if (sg_alone) return self;
     UIView *hit = [super hitTest:point withEvent:event];
-    if (hit != self) return hit;
+    // The cover beside the lines puts the player back when it is tapped.
+    if (hit && hit != self && (hit == _thumb || [hit isDescendantOfView:_thumb])) return hit;
+    // A line's own tap seeks. Everything else of the lines' room is only drawn, so a play button under it
+    // still answers instead of the room keeping the tap for itself.
+    if (hit && hit != self && [NSStringFromClass(object_getClass(hit)) containsString:@"SGRKaraokeLine"]) return hit;
     UIView *row = SGRPlayerLyricsOpen() ? infoUnitView() : nil;
     UIView *inRow = sg_usableUnit(row) ? [row hitTest:[row convertPoint:point fromView:self] withEvent:event] : nil;
     return inRow == row ? nil : inRow;
@@ -766,18 +774,49 @@ static BOOL linesAlone(void) {
 }
 
 static void refreshStatusBar(void) {
-    UIViewController *page = sg_player;
-    if (!page) page = sg_host.window.rootViewController;
+    UIViewController *root = sg_host.window.rootViewController;
+    UIViewController *page = sg_player ?: root;
     while (page.presentedViewController) page = page.presentedViewController;
     [page setNeedsStatusBarAppearanceUpdate];
+    if (root) [root setNeedsStatusBarAppearanceUpdate];
 }
 
-%hook UIViewController
-- (BOOL)prefersStatusBarHidden {
+// Spotify answers the status bar's question from more than one page, and a page that answers it itself is
+// never reached by a hook on UIViewController. So every page that does is hooked here instead: whichever
+// one the bar asks, it is asked here while the lines are alone and answered by Spotify the rest of the time.
+static NSMutableDictionary<NSString *, NSValue *> *sg_barIMPs;
+
+static BOOL sg_barHidden(id self, SEL _cmd) {
     if (linesAlone()) return YES;
-    return %orig;
+    for (Class cls = object_getClass(self); cls; cls = class_getSuperclass(cls)) {
+        NSValue *saved = sg_barIMPs[NSStringFromClass(cls)];
+        if (saved) return ((BOOL (*)(id, SEL))saved.pointerValue)(self, _cmd);
+    }
+    return NO;
 }
-%end
+
+static void hookStatusBarPages(void) {
+    if (sg_barIMPs) return;
+    sg_barIMPs = [NSMutableDictionary dictionary];
+    SEL sel = @selector(prefersStatusBarHidden);
+    unsigned int count = 0;
+    Class *classes = objc_copyClassList(&count);
+    for (unsigned int i = 0; i < count; i++) {
+        Class cls = classes[i];
+        if (!cls || class_isMetaClass(cls) || !class_getSuperclass(cls)) continue;
+        if (![cls isSubclassOfClass:UIViewController.class]) continue;
+        unsigned int methods = 0;
+        Method *list = class_copyMethodList(cls, &methods);
+        for (unsigned int j = 0; j < methods; j++) {
+            if (method_getName(list[j]) != sel) continue;
+            sg_barIMPs[NSStringFromClass(cls)] = [NSValue valueWithPointer:(void *)method_getImplementation(list[j])];
+            class_replaceMethod(cls, sel, (IMP)sg_barHidden, method_getTypeEncoding(list[j]));
+            break;
+        }
+        free(list);
+    }
+    free(classes);
+}
 
 static void setAlone(BOOL alone, BOOL animated) {
     UIView *host = sg_host;
@@ -1351,6 +1390,7 @@ static SGRPlayerLyricsWatcher *sg_watcher;
 %ctor {
     if (!SGRedesignedUI()) return;
     %init;
+    hookStatusBarPages();
     sg_watcher = [SGRPlayerLyricsWatcher new];
     SGAddPlayerStateObserver(sg_watcher);
     [NSNotificationCenter.defaultCenter addObserverForName:SGLocalFileEditsDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
