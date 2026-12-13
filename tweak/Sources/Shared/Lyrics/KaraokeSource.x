@@ -379,8 +379,13 @@ void SGKaraokeRequestLyrics(NSString *trackID) {
         if (lyrics.karaokeLines) {
             [sg_asking removeObject:trackID];
             [sg_losses removeObjectForKey:trackID];
-            keep(trackID, lyrics.karaokeLines);   // on the main queue, where the sources answer
-            SGLyricsSetCredit(trackID, lyrics.provider);
+            // The finer set is the one that keeps the sung line on the word being sung: Spotify answers
+            // beside the chain now, and a coarser answer must not take its timing away.
+            NSArray<SGKaraokeLine *> *kept = sg_lyrics[trackID];
+            if (!kept || SGKaraokeLinesTiming(kept) <= SGKaraokeLinesTiming(lyrics.karaokeLines)) {
+                keep(trackID, lyrics.karaokeLines);   // on the main queue, where the sources answer
+                SGLyricsSetCredit(trackID, lyrics.provider);
+            }
             // Plain text is shown while Spotify is asked whether it has the song timed; it has no local file.
             if (local || SGKaraokeLinesTiming(lyrics.karaokeLines) != SGKaraokeTimingNone) return;
         } else if (local) {

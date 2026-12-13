@@ -521,15 +521,50 @@ static CGFloat thumbRadius(SGRLyricsLayout l, BOOL open) {
 // faded (sg_faded) come back, so nothing Spotify keeps hidden is shown.
 static NSHashTable<UIView *> *sg_faded;
 
-// The controls are never faded: the lines take the player's top half, and the progress bar, the play,
-// next and previous buttons and the footer stay under them. A faded control is a control the phone has
-// lost, and the lyrics are no reason to lose one. Whatever an earlier pass faded is put back here.
+// The controls under the lines: every view of Spotify's bottom stack but the title row and the chips
+// (gone while the lines are up), which is the progress bar, the buttons, the footer and a volume row where
+// the phone has one. Each fades by its alpha and the stack is left alone, since the title row is in it too.
+// A tap on the lines brings them all back (SGRPlayerWake).
+static NSArray<UIView *> *controlViews(void) {
+    UIView *info = infoUnitView(), *floating = sg_floating.viewIfLoaded;
+    NSMutableArray<UIView *> *views = [NSMutableArray array];
+    UIView *stack = SGRFindByIdentifier(sg_host, @"npv.bottomStackView", &kStackKey);
+    if (stack) {
+        for (UIView *view in stack.subviews) {
+            if ([info isDescendantOfView:view] || [floating isDescendantOfView:view]) continue;
+            if (!view.hidden && view.alpha > 0.01) [views addObject:view];
+        }
+        return views;
+    }
+    static NSArray<NSString *> *names;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        names = @[@"DurationElementUnit", @"PlaybackControlsElementsUnit", @"FooterElementsUnit"];
+    });
+    SGForEachView(sg_host, ^(UIView *view) {
+        UIResponder *owner = view.nextResponder;
+        if (![owner isKindOfClass:UIViewController.class] || ((UIViewController *)owner).viewIfLoaded != view) return;
+        NSString *name = NSStringFromClass(owner.class);
+        for (NSString *unit in names) {
+            if ([name hasSuffix:unit] && !view.hidden && view.alpha > 0.01) [views addObject:view];
+        }
+    });
+    return views;
+}
+
 static void fadeControls(BOOL faded) {
     if (!sg_faded) sg_faded = [NSHashTable weakObjectsHashTable];
     if (faded) {
-        return;
+        for (UIView *view in controlViews()) {
+            view.alpha = 0;
+            view.userInteractionEnabled = NO;
+            [sg_faded addObject:view];
+        }
     } else {
-        for (UIView *view in sg_faded) view.alpha = 1;
+        for (UIView *view in sg_faded) {
+            view.alpha = 1;
+            view.userInteractionEnabled = YES;
+        }
         [sg_faded removeAllObjects];
     }
 }
@@ -546,10 +581,9 @@ static CGRect aloneStage(UIView *host, SGRLyricsLayout l) {
     CGRect safe = UIEdgeInsetsInsetRect(host.bounds, host.safeAreaInsets);
     CGFloat top = CGRectGetMinY(safe) + kAloneTop;
     if (top > CGRectGetMinY(l.stage)) top = CGRectGetMinY(l.stage);
-    // The lines stop above the progress bar, where they stop with the controls up: the play, next and
-    // previous buttons stay below them, drawn and tappable, which is what the phone is for.
-    CGFloat bottom = CGRectGetMaxY(l.stage);
-    if (bottom - top < kLivingHeight / 2) bottom = CGRectGetMaxY(safe) - kLyricsBottom - kAloneBottom;
+    // The controls under the lines are faded while they are alone, so the lines run down into their room
+    // and stop short of the bottom edge; a tap brings the controls back and the stage with them.
+    CGFloat bottom = CGRectGetMaxY(safe) - kLyricsBottom - kAloneBottom;
     // A player too short for that keeps the whole of the safe area's bottom instead, as it did before.
     if (bottom - top < kLivingHeight / 2) bottom = CGRectGetMaxY(safe) - kLyricsBottom;
     // The whole width of the player, not the artwork's: with nothing beside them to clear, the lines run
@@ -756,9 +790,9 @@ static void fadeTop(BOOL alone) {
     for (UIView *view in @[row ?: (id)NSNull.null, info ?: (id)NSNull.null]) {
         if (![view isKindOfClass:UIView.class]) continue;
         if (alone) {
-            // Nothing of the player's is hidden for the lines: the header and the title row stay, so the
-            // artist's name and the add button still answer while the lyrics are up.
-            continue;
+            if (view.alpha > 0.01) [sg_faded addObject:view];
+            view.alpha = 0;
+            view.userInteractionEnabled = NO;
         } else if ([sg_faded containsObject:view]) {
             view.alpha = 1;
             view.userInteractionEnabled = YES;
