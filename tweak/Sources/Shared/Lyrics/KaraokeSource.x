@@ -589,6 +589,10 @@ static SGKaraokeTrackWatcher *sg_trackWatcher;
     sg_losses = [NSMutableDictionary dictionary];
     sg_looking = [NSMutableSet set];
     sg_ownSources = SGLyricsEnabled();
+    // While EeveeSpotify's lyrics answer Spotify's page, the sources still answer the redesign's own
+    // lyrics view, the lock screen and the Live Activity. LyricsHook stays off (SGLyricsEnabled), so
+    // Spotify's request is EeveeSpotify's alone and nothing answers it twice.
+    if (!sg_ownSources && SGLyricsOrder().count > 0) sg_ownSources = YES;
     // A rename gives the file playing a new lyrics key at once, with no new state from the player to
     // bring it here, so the new key is asked for now; the redesign's lyrics view shows what comes in.
     // Posted on the main thread.
