@@ -20,7 +20,18 @@ static void glassInside(UIViewController *unit, NSArray<NSString *> *identifiers
             }
             continue;
         }
-        SGRGlassInside(button, &kGlassKey, SGRGlassCircleSize);
+        // The glyph's own material is what read as a flat gray disc: it sat over the glass. The glass
+        // now sits over it, just under the glyph, so the circle is one piece of glass and the cover
+        // behind it shows through. The size and the glyph stay as they were.
+        SGRGlassCapsuleInside(button, &kGlassKey, CGSizeMake(SGRGlassCircleSize, SGRGlassCircleSize), YES);
+        UIView *glass = objc_getAssociatedObject(button, &kGlassKey);
+        UIView *glyph = nil;
+        for (UIView *sub in button.subviews) {
+            if (sub == glass || sub.hidden) continue;
+            NSString *name = NSStringFromClass(sub.class);
+            if ([sub isKindOfClass:UIImageView.class] || [name containsString:@"Icon"] || [name containsString:@"Glyph"]) glyph = sub;
+        }
+        if (glyph && glass.superview == button) [button insertSubview:glass belowSubview:glyph];
         if ([identifiers[i] isEqualToString:@"Context menu"]) {
             SGPlayerMenuWatchMoreButton(button);
             SGRPlayerMenuWatchMoreButton(button);
