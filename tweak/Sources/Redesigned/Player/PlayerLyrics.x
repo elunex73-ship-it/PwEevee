@@ -59,6 +59,7 @@ static const NSTimeInterval kRest = 4;
 static char kOverlayKey, kPlateKey, kTitleKey, kArtistKey, kStackKey;
 static BOOL sg_open;
 static BOOL sg_moving;                      // the transition is in flight, so no layout pass may re-place it
+static NSUInteger sg_moveToken;             // which move is the current one, so an old completion is ignored
 static __weak UIView *sg_host;              // SPTNowPlayingView
 static __weak UIViewController *sg_info, *sg_duration, *sg_floating;
 static __weak UIView *sg_titleElement;      // the arranged element view holding the title and the artist
@@ -934,7 +935,11 @@ static void setOpen(BOOL open, BOOL animated) {
         overlay.stage.alpha = open ? 1 : 0;
         overlay.stage.transform = open ? CGAffineTransformIdentity : entering;
     };
+    // One move at a time: a completion that arrives after a newer one is not this move's to finish.
+    NSUInteger token = ++sg_moveToken;
     void (^settled)(BOOL) = ^(BOOL finished) {
+        if (token != sg_moveToken) return;
+        sg_moveToken++;
         sg_moving = NO;
         if (sg_open) {
             // The lines take the player at once: the header, the track row, the small cover and the
@@ -961,6 +966,14 @@ static void setOpen(BOOL open, BOOL animated) {
         };
         SGRAnimateLayout(host, move, done);
         SGRAnimate(SGRMotionFade, fade, done);
+        // An animation that never reports back -- the player closed, the view rebuilt under it -- would leave
+        // the player half way for good: no layout pass may run, and the lines stay over the cover with the
+        // controls up. The longest move is a second; after that the move is finished here instead.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (token != sg_moveToken || !sg_moving) return;
+            SGLog(@"redesign player: the lyrics' move never finished, so it is finished here");
+            settled(YES);
+        });
         // The lines come in behind the cover leaving, and go before it comes back.
         [UIView animateWithDuration:open ? kLyricsIn : kLyricsOut delay:open ? kLyricsInDelay : 0
                             options:UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionBeginFromCurrentState
@@ -1073,6 +1086,11 @@ static void replace(void) {
     SGRPlayerLyricsOverlay *overlay = objc_getAssociatedObject(host, &kOverlayKey);
     if (!overlay.superview) return;
     if (overlay.superview == host && host.subviews.lastObject != overlay) [host bringSubviewToFront:overlay];
+    if (!sg_alone) {
+        // The lines take the player as soon as they are up. A pass that ran before the player could be
+        // measured left them with the controls; this one gives them the player.
+        setAlone(YES, NO);
+    }
     if (sg_alone) {
         l.stage = aloneStage(host, l);
         fadeControls(YES);
