@@ -740,11 +740,11 @@ static void fadeTop(BOOL alone) {
             [sg_faded removeObject:view];
         }
     }
-    // The small cover beside the title is the information unit's, so it goes with it; an animated
-    // artwork already hides it, and coming back leaves it to the open's own fade.
-    if (overlay && alone) {
-        overlay.thumb.alpha = 0;
-        overlay.thumb.userInteractionEnabled = NO;
+    // The small cover beside the title is the information unit's, so it goes with it, and comes back
+    // with it: a thumb left at zero alpha could not be tapped, which left the player out of reach.
+    if (overlay) {
+        overlay.thumb.alpha = alone || SGRPlayerMotionShowing() ? 0 : 1;
+        overlay.thumb.userInteractionEnabled = !alone;
     }
 }
 
@@ -1056,7 +1056,20 @@ static void replace(void) {
     lookedAgain = 0;
     placeTitleRow(l);
     sg_floating.viewIfLoaded.alpha = sg_open ? 0 : 1;
-    if (!sg_open) return;
+    if (!sg_open) {
+        // A close that was cut short can leave the lines drawn over the player with the player closed.
+        // A pass of the layout puts them away and gives the top back, so the player is never left with
+        // lines it cannot leave.
+        SGRPlayerLyricsOverlay *stale = objc_getAssociatedObject(host, &kOverlayKey);
+        if (stale.superview) {
+            [stale removeFromSuperview];
+            SGRSingControlRemoveForPage(stale.stage);
+            SGRPlayerSetLyricsCoverHidden(NO);
+            fadeTop(NO);
+            SGLog(@"redesign player: lines left over a closed player were put away");
+        }
+        return;
+    }
     SGRPlayerLyricsOverlay *overlay = objc_getAssociatedObject(host, &kOverlayKey);
     if (!overlay.superview) return;
     if (overlay.superview == host && host.subviews.lastObject != overlay) [host bringSubviewToFront:overlay];
