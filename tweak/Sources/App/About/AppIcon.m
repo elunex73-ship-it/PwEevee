@@ -118,7 +118,7 @@ static NSArray<NSDictionary *> *groupedEntries(void) {
         }
     }
     if (NSBundle.mainBundle.infoDictionary[@"CFBundleIcons"][@"CFBundleAlternateIcons"][@"SGAppIconCustom"]) {
-        [groups addObject:@{@"title": @"Yours", @"icons": [@[@{@"file": kCustomFile, @"title": @"Custom icon"}] mutableCopy]}];
+        [groups addObject:@{@"title": @"Yours", @"icons": [@[@{@"file": kCustomFile, @"title": @"Miku"}] mutableCopy]}];
     }
     return groups;
 }
@@ -148,6 +148,8 @@ static NSString *currentFile(void) {
     return catalogEntries().firstObject[@"file"];
 }
 
+// The custom row's name: the picture in it is the Miku one this build ships.
+
 // "#RRGGBB" as a colour, nil for anything else.
 static UIColor *tintFromHex(NSString *hex) {
     if (![hex isKindOfClass:NSString.class]) return nil;
@@ -163,13 +165,15 @@ static UIColor *tintFromHex(NSString *hex) {
 // an icon with a colour of its own shows it before the app is up. Main queue.
 UIColor *SGAppIconTintColor(void) {
     NSString *file = currentFile();
+    // This build ships the Miku picture as its custom icon, so that choice carries the icon's teal.
+    if ([file isEqualToString:kCustomFile]) return [UIColor colorWithRed:0.224 green:0.769 blue:0.710 alpha:1];   // #39C4B5
     for (NSDictionary<NSString *, NSString *> *entry in catalogEntries())
         if ([[entry[@"file"] lowercaseString] isEqualToString:file.lowercaseString]) return tintFromHex(entry[@"tint"]);
     return nil;
 }
 
 static NSString *titleOf(NSString *file) {
-    if ([file isEqualToString:kCustomFile]) return @"Custom icon";
+    if ([file isEqualToString:kCustomFile]) return @"Miku";
     for (NSDictionary<NSString *, NSString *> *entry in catalogEntries())
         if ([entry[@"file"] isEqualToString:file]) return entry[@"title"];
     return file;
