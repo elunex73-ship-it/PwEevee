@@ -39,6 +39,7 @@ static const CGFloat kBackingScale = 0.62, kBackingAlpha = 0.8, kBackingGap = 4;
 // The mark of a line Genius explains: a bubble after it for the artist's own word, a dotted underline
 // for anyone else's.
 static const CGFloat kBubbleSide = 22, kBubbleGap = 8, kBubbleGlyph = 11, kBubbleAlpha = 0.75, kBubbleReach = 14;
+static const CGFloat kUnderlineDrop = 1, kUnderlineWidth = 2, kUnderlineAlpha = 0.35;
 // The line naming the source, under the lyrics and outside the fade so it does not dim with them.
 static const CGFloat kCreditSize = 12, kCreditAlpha = 0.4, kCreditBottom = 10;
 // The button for the pronunciation and the translation, in the bottom leading corner as Apple Music
@@ -715,6 +716,7 @@ static const CGFloat kTranslationLit = 0.6;
     NSArray<SGRKaraokeWordView *> *_words;   // every word of both
     NSArray<SGRKaraokeWordView *> *_lyricWords;
     UIImageView *_bubble;
+    CAShapeLayer *_underline;
     UILabel *_translation;
     NSUInteger _generation;
     SGRKaraokeLineView *_backing;
@@ -879,6 +881,8 @@ static const NSUInteger kLinesPerFrame = 4;
 - (void)markMeaning:(NSArray<SGLyricsMeaning *> *)meanings {
     [_bubble removeFromSuperview];
     _bubble = nil;
+    [_underline removeFromSuperlayer];
+    _underline = nil;
     if (!SGLyricsMeaningMarkersShown() || !meanings.count || !_lyricWords.count) return;
     if (meanings.firstObject.author == SGLyricsMeaningByArtist) {
         SGRKaraokeWordView *last = _lyricWords.lastObject;
@@ -900,7 +904,34 @@ static const NSUInteger kLinesPerFrame = 4;
         [self addSubview:_bubble];
         return;
     }
-    // The dotted underline the marks used to draw under a line is gone: the bubble alone marks it.
+    // One dotted stroke under each row the line's words wrap onto.
+    UIBezierPath *path = [UIBezierPath bezierPath];
+    CGFloat rowY = NAN, from = 0, to = 0;
+    for (SGRKaraokeWordView *word in _lyricWords) {
+        CGFloat bottom = word.center.y + word.bounds.size.height / 2 + kUnderlineDrop;
+        CGFloat left = word.center.x - word.bounds.size.width / 2, right = left + word.bounds.size.width;
+        if (bottom != rowY) {
+            if (!isnan(rowY)) {
+                [path moveToPoint:CGPointMake(from, rowY)];
+                [path addLineToPoint:CGPointMake(to, rowY)];
+            }
+            rowY = bottom;
+            from = left;
+            to = right;
+            continue;
+        }
+        from = MIN(from, left);
+        to = MAX(to, right);
+    }
+    [path moveToPoint:CGPointMake(from, rowY)];
+    [path addLineToPoint:CGPointMake(to, rowY)];
+    _underline = [CAShapeLayer layer];
+    _underline.path = path.CGPath;
+    _underline.strokeColor = [UIColor colorWithWhite:1 alpha:kUnderlineAlpha].CGColor;
+    _underline.lineWidth = kUnderlineWidth;
+    _underline.lineCap = kCALineCapRound;
+    _underline.lineDashPattern = @[@0, @5];
+    [self.layer insertSublayer:_underline atIndex:0];
 }
 
 @end
@@ -1415,19 +1446,6 @@ typedef struct {
 
 - (UIEdgeInsets)lineInsets {
     return _band;
-}
-
-// The room at each side of the lines. The player narrows it while the lines have the screen to
-// themselves, so their text sits close to the edges; they are measured again for the wider rows.
-- (CGFloat)margin {
-    return _margin;
-}
-
-- (void)setMargin:(CGFloat)margin {
-    if (margin <= 0 || margin == _margin) return;
-    _margin = margin;
-    [self rebuild];
-    [self setNeedsLayout];
 }
 
 // The lines spring to the anchor of the new room the way they move on to a new line, the ones further

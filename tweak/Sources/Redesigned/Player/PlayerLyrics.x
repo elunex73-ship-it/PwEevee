@@ -24,7 +24,6 @@
 // The geometry is re-applied on every layout pass of the units, since a new track rebuilds the
 // elements inside them, and it is undone before the player closes: the bar morphs back into a full
 // size cover, which a thumbnail would not match.
-#import <objc/runtime.h>
 #import <UIKit/UIGestureRecognizerSubclass.h>
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
@@ -44,7 +43,6 @@ static const CGFloat kTitleFade = 20;          // over how much of its end a tit
 static const CGFloat kThumbTop = 8;            // below the top of the artwork band
 static const CGFloat kLyricsTop = 20;          // between the title row and the first line
 static const CGFloat kLyricsBottom = 8;        // above the progress bar
-static const CGFloat kAloneMargin = 12;        // the room at each side of the lines while they are alone, close to the edges
 // The lines are a surface arriving, not something moving: they come up from just under full size as the
 // room for them opens, and go at once when it closes. An exit the eye waits through reads as a stall.
 static const CGFloat kLyricsEnterScale = 0.96;
@@ -61,7 +59,6 @@ static const NSTimeInterval kRest = 4;
 static char kOverlayKey, kPlateKey, kTitleKey, kArtistKey, kStackKey;
 static BOOL sg_open;
 static BOOL sg_moving;                      // the transition is in flight, so no layout pass may re-place it
-static NSUInteger sg_moveToken;             // which move is the current one, so an old completion is ignored
 static __weak UIView *sg_host;              // SPTNowPlayingView
 static __weak UIViewController *sg_info, *sg_duration, *sg_floating;
 static __weak UIView *sg_titleElement;      // the arranged element view holding the title and the artist
@@ -81,7 +78,7 @@ static BOOL sg_usableUnit(UIView *view);
 
 // The thumbnail and the lines, side by side under one view so the lines' own view has no sibling of
 // ours to hide: SGRKaraokeView takes the whole of whatever it is put in and dims what is next to it.
-@interface SGRPlayerLyricsOverlay : UIView <UIGestureRecognizerDelegate>
+@interface SGRPlayerLyricsOverlay : UIView
 @property (nonatomic, readonly) UIView *thumb;       // the cover, at full size, moved by its transform
 @property (nonatomic, readonly) UIImageView *cover;
 @property (nonatomic, readonly) UIView *stage;       // holds the lines' view alone
@@ -109,31 +106,9 @@ static BOOL sg_usableUnit(UIView *view);
     _cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [_thumb addSubview:_cover];
     _stage = [[UIView alloc] initWithFrame:CGRectZero];
-    // A fast pull down puts the player back, the way the player's own swipe does.
-    UIPanGestureRecognizer *pull = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(sgr_pullDown:)];
-    pull.cancelsTouchesInView = NO;
-    pull.delegate = self;
-    [self addGestureRecognizer:pull];
     [self addSubview:_stage];
     [self addSubview:_thumb];
     return self;
-}
-
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
-    return YES;
-}
-
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch {
-    return SGRPlayerLyricsOpen();
-}
-
-- (void)sgr_pullDown:(UIPanGestureRecognizer *)pan {
-    if (!SGRPlayerLyricsOpen() || sg_moving || pan.state != UIGestureRecognizerStateChanged) return;
-    CGPoint velocity = [pan velocityInView:self], moved = [pan translationInView:self];
-    if (moved.y < 60 || velocity.y < 700 || fabs(velocity.x) > 500) return;
-    pan.enabled = NO;
-    pan.enabled = YES;
-    SGRPlayerToggleLyrics();
 }
 
 - (void)sgr_thumbTapped {
@@ -152,18 +127,11 @@ static BOOL sg_usableUnit(UIView *view);
 // not in, so the add button and the menu that rode up with it are past Spotify's own reach. Asked here
 // directly, the row answers for where it is drawn.
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
-    // Only the lines' room is this overlay's. Everything else of the player -- the add button, the artist
-    // name, the cover, the play, next and previous buttons -- is Spotify's and answers for itself, whether
-    // the lyrics are up or away.
-    if (!SGRPlayerLyricsOpen() || !_stage.superview) return nil;
-    CGRect room = [self convertRect:_stage.bounds fromView:_stage];
-    if (!CGRectContainsPoint(room, point)) return nil;
     UIView *hit = [super hitTest:point withEvent:event];
-    // A tap that lands on the lines is theirs: it seeks to that line.
-    if (hit && hit != self && [hit isDescendantOfView:_stage]) return hit;
-    // The rest of the room is the overlay's own: its pull down puts the player back, and a tap on it
-    // wakes the controls. With the controls up a touch there is passed to what is under it.
-    return sg_alone ? self : nil;
+    if (hit != self) return hit;
+    UIView *row = SGRPlayerLyricsOpen() ? infoUnitView() : nil;
+    UIView *inRow = sg_usableUnit(row) ? [row hitTest:[row convertPoint:point fromView:self] withEvent:event] : nil;
+    return inRow == row ? nil : inRow;
 }
 
 // Made on the first tap and kept afterward: it measures the song for its width before it can place a
@@ -331,9 +299,7 @@ static SGRLyricsLayout layoutIn(UIView *host) {
     // row is measured. End the lines at the title row then, instead of asking for a negative stage.
     CGFloat bottom = CGRectIsNull(bar) ? CGRectGetMaxY(row) : CGRectGetMinY(bar);
     if (bottom <= CGRectGetMaxY(row)) bottom = CGRectGetMaxY(row);
-    // The whole width of the player: the lines run to the screen's edges, with the karaoke view's own
-    // margin for the rest, whether they have the screen to themselves or the controls are up.
-    l.stage = CGRectMake(CGRectGetMinX(host.bounds), lines, host.bounds.size.width, bottom - kLyricsBottom - lines);
+    l.stage = CGRectMake(CGRectGetMinX(area), lines, area.size.width, bottom - kLyricsBottom - lines);
     l.cover = measuredCover ? cover : l.thumb;
     l.ok = l.stage.size.width >= 1 && l.stage.size.height > kLivingHeight / 2;
     return l;
@@ -413,16 +379,25 @@ BOOL SGRPlayerLyricsOpen(void) {
     return sg_open;
 }
 
-// The lines stop where the controls start, whether they are alone or not, and a player that could not be
-// measured keeps the stage at the height it last had. The lines' room stops above the progress bar, so a tap
-// on the play, next or previous buttons is theirs to answer. A mask on the stage rather than a shorter
-// frame, so nothing re-anchors the sung line.
+// The lines stop where the controls start. The stage only reaches past them where they are away, faded with
+// the lines alone, and a player that could not be measured keeps the stage at the height it last had, which is
+// the height the controls gave up while they were gone. A mask on the stage rather than a shorter frame, so
+// nothing re-anchors the sung line.
 static const CGFloat kLinesFade = 40;
 
 static void clipStageAboveControls(SGRPlayerLyricsOverlay *overlay) {
     UIView *info = infoUnitView();
     UIView *stage = overlay.stage, *bar = info ? durationUnitView(info) : nil;
     CGFloat height = overlay.stage.bounds.size.height;
+    // While the lines are alone the controls are faded and the stage runs down to the bottom of the
+    // safe area. A mask measured against the progress bar then hides the very lines the alone stage
+    // made room for: it was applied before fadeControls, with the bar still visible, and stayed after
+    // the fade. That made the lyrics vanish at the 4 s rest and again on any scroll, which fades the
+    // controls the same way (PlayerLyrics.x, setAlone).
+    if (sg_alone) {
+        stage.layer.mask = nil;
+        return;
+    }
     CGFloat room = height;
     if (sg_usableUnit(bar) && bar.alpha > 0.01) {
         room = CGRectGetMinY([bar convertRect:bar.bounds toView:stage]) - kLyricsBottom;
@@ -510,28 +485,64 @@ static CGFloat thumbRadius(SGRLyricsLayout l, BOOL open) {
 // faded (sg_faded) come back, so nothing Spotify keeps hidden is shown.
 static NSHashTable<UIView *> *sg_faded;
 
-// The controls under the lines are never faded any more: the play, next and previous buttons, the progress
-// bar and the footer answer for themselves the whole time the lines are up. A control that is faded is a
-// button the phone cannot press, and the song under the lyrics needs its buttons more than the lines need
-// the room. Whatever an earlier pass faded gets its alpha and its touches back here.
-static void fadeControls(BOOL faded) {
-    (void)faded;
-    if (!sg_faded) return;
-    for (UIView *view in sg_faded.allObjects) {
-        view.alpha = 1;
-        view.userInteractionEnabled = YES;
+static NSArray<UIView *> *controlViews(void) {
+    UIView *info = infoUnitView(), *floating = sg_floating.viewIfLoaded;
+    NSMutableArray<UIView *> *views = [NSMutableArray array];
+    UIView *stack = SGRFindByIdentifier(sg_host, @"npv.bottomStackView", &kStackKey);
+    if (stack) {
+        for (UIView *view in stack.subviews) {
+            if ([info isDescendantOfView:view] || [floating isDescendantOfView:view]) continue;
+            if (!view.hidden && view.alpha > 0.01) [views addObject:view];
+        }
+        return views;
     }
-    [sg_faded removeAllObjects];
+    static NSArray<NSString *> *names;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        names = @[@"DurationElementUnit", @"PlaybackControlsElementsUnit", @"FooterElementsUnit"];
+    });
+    // A unit's view answers to its controller as its next responder, wherever the unit sits in the tree.
+    SGForEachView(sg_host, ^(UIView *view) {
+        UIResponder *owner = view.nextResponder;
+        if (![owner isKindOfClass:UIViewController.class] || ((UIViewController *)owner).viewIfLoaded != view) return;
+        NSString *name = NSStringFromClass(owner.class);
+        for (NSString *unit in names) {
+            if ([name hasSuffix:unit] && !view.hidden && view.alpha > 0.01) [views addObject:view];
+        }
+    });
+    return views;
+}
+
+static void fadeControls(BOOL faded) {
+    if (!sg_faded) sg_faded = [NSHashTable weakObjectsHashTable];
+    if (faded) {
+        for (UIView *view in controlViews()) {
+            view.alpha = 0;
+            [sg_faded addObject:view];
+        }
+    } else {
+        for (UIView *view in sg_faded) view.alpha = 1;
+        [sg_faded removeAllObjects];
+    }
 }
 
 BOOL SGRLyricsFadedView(UIView *view) {
     return view && sg_faded && [sg_faded containsObject:view];
 }
 
-// The lines' tap seeks. Back on a turn of the run loop later: the tap that brought the controls back is
-// still being handed round, and must not reach it.
+// Where the lines go on their own: from where they start under the title row down to the bottom of the
+// safe area, over the controls that faded.
+static CGRect aloneStage(UIView *host, SGRLyricsLayout l) {
+    CGRect safe = UIEdgeInsetsInsetRect(host.bounds, host.safeAreaInsets);
+    return CGRectMake(CGRectGetMinX(l.stage), CGRectGetMinY(l.stage), l.stage.size.width,
+                      CGRectGetMaxY(safe) - kLyricsBottom - CGRectGetMinY(l.stage));
+}
+
+// The lines' tap seeks, so it is off while they are alone. Back on a turn of the run loop later: the tap
+// that brought the controls back is still being handed round, and must not reach it.
 static void letLinesSeek(SGRPlayerLyricsOverlay *overlay, BOOL seek) {
     void (^apply)(void) = ^{
+        if (seek == sg_alone) return;   // alone again since
         for (UIGestureRecognizer *recognizer in overlay.lyrics.gestureRecognizers) {
             if ([recognizer isKindOfClass:UITapGestureRecognizer.class]) recognizer.enabled = seek;
         }
@@ -541,7 +552,6 @@ static void letLinesSeek(SGRPlayerLyricsOverlay *overlay, BOOL seek) {
 }
 
 static void setAlone(BOOL alone, BOOL animated);
-static UIView *headerRowView(void);
 
 // A sheet, a menu or an alert over the player: the top controller on screen is not one the player is drawn
 // in. The queue, devices and ⋯ sheets can be presented from the player's topmost parent rather than the
@@ -688,128 +698,6 @@ static void syncSingControl(SGRPlayerLyricsOverlay *overlay) {
 }
 @end
 
-// What a tap on the player lands on, written to the log: the add button and the artist's name have been
-// reported dead twice, and this says which view took the tap instead of guessing again.
-@interface SGRPlayerTapProbe : UITapGestureRecognizer <UIGestureRecognizerDelegate>
-@end
-
-@implementation SGRPlayerTapProbe
-- (instancetype)init {
-    if (!(self = [super initWithTarget:nil action:nil])) return nil;
-    [self addTarget:self action:@selector(sgr_tapped)];
-    self.delegate = self;
-    self.cancelsTouchesInView = NO;
-    self.delaysTouchesEnded = NO;
-    return self;
-}
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
-    return YES;
-}
-- (void)sgr_tapped {
-    UIView *host = sg_host;
-    if (!host) return;
-    CGPoint point = [self locationInView:host];
-    NSMutableString *chain = [NSMutableString string];
-    for (UIView *v = [host hitTest:point withEvent:nil]; v && chain.length < 420; v = v.superview) {
-        [chain appendFormat:@"%@ < ", NSStringFromClass(object_getClass(v))];
-    }
-    SGLog(@"player tap at %.0f,%.0f: %@", point.x, point.y, chain.length ? chain : @"nothing");
-}
-@end
-
-// The header row, the track row and the small cover go with the controls while the lines are alone, so
-// the lines have the player to themselves; a tap brings them all back. They are kept in the same set the
-// controls are, so each one is restored to the alpha it had and nothing Spotify keeps hidden is shown.
-static void fadeTop(BOOL alone) {
-    UIView *row = headerRowView(), *info = infoUnitView();
-    SGRPlayerLyricsOverlay *overlay = objc_getAssociatedObject(sg_host, &kOverlayKey);
-    if (!sg_faded) sg_faded = [NSHashTable weakObjectsHashTable];
-    for (UIView *view in @[row ?: (id)NSNull.null, info ?: (id)NSNull.null]) {
-        if (![view isKindOfClass:UIView.class]) continue;
-        if (alone) {
-            if (view.alpha > 0.01) [sg_faded addObject:view];
-            view.alpha = 0;
-            view.userInteractionEnabled = NO;
-        } else if ([sg_faded containsObject:view]) {
-            view.alpha = 1;
-            view.userInteractionEnabled = YES;
-            [sg_faded removeObject:view];
-        }
-    }
-    // The small cover beside the title is the information unit's, so it goes with it, and comes back
-    // with it: a thumb left at zero alpha could not be tapped, which left the player out of reach.
-    if (overlay) {
-        overlay.thumb.alpha = alone || SGRPlayerMotionShowing() ? 0 : 1;
-        overlay.thumb.userInteractionEnabled = !alone;
-    }
-}
-
-#pragma mark - the status bar
-
-// The lines on their own take the whole player, so the clock and the battery go with the rest of its top:
-// the page the player is drawn in is asked, whichever page that is, and the whole bar goes with them.
-static BOOL linesAlone(void) {
-    return sg_open && sg_alone && sg_host.window != nil;
-}
-
-// Every page is asked for its status bar again, not one: which page owns the bar is Spotify's to decide,
-// and the bar is redrawn only by the page that is asked.
-static void askForStatusBar(UIViewController *page) {
-    if (!page) return;
-    [page setNeedsStatusBarAppearanceUpdate];
-    for (UIViewController *child in page.childViewControllers) askForStatusBar(child);
-    askForStatusBar(page.presentedViewController);
-}
-
-static void refreshStatusBar(void) {
-    askForStatusBar(sg_host.window.rootViewController ?: sg_player);
-    askForStatusBar(sg_player);
-    // The app-wide switch as well: the player answers the bar's question from a page of its own, and
-    // the bar followed its own answer on the phone. The IPA sets UIViewControllerBasedStatusBarAppearance
-    // to NO, so this is the one that is read.
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    [UIApplication.sharedApplication setStatusBarHidden:linesAlone() withAnimation:UIStatusBarAnimationFade];
-#pragma clang diagnostic pop
-}
-
-// Spotify answers the status bar's question from more than one page, and a page that answers it itself is
-// never reached by a hook on UIViewController. So every page that does is hooked here instead: whichever
-// one the bar asks, it is asked here while the lines are alone and answered by Spotify the rest of the time.
-static NSMutableDictionary<NSString *, NSValue *> *sg_barIMPs;
-
-static BOOL sg_barHidden(id self, SEL _cmd) {
-    if (linesAlone()) return YES;
-    for (Class cls = object_getClass(self); cls; cls = class_getSuperclass(cls)) {
-        NSValue *saved = sg_barIMPs[NSStringFromClass(cls)];
-        if (saved) return ((BOOL (*)(id, SEL))saved.pointerValue)(self, _cmd);
-    }
-    return NO;
-}
-
-static void hookStatusBarPages(void) {
-    if (sg_barIMPs) return;
-    sg_barIMPs = [NSMutableDictionary dictionary];
-    SEL sel = @selector(prefersStatusBarHidden);
-    unsigned int count = 0;
-    Class *classes = objc_copyClassList(&count);
-    for (unsigned int i = 0; i < count; i++) {
-        Class cls = classes[i];
-        if (!cls || class_isMetaClass(cls) || !class_getSuperclass(cls)) continue;
-        if (![cls isSubclassOfClass:UIViewController.class]) continue;
-        unsigned int methods = 0;
-        Method *list = class_copyMethodList(cls, &methods);
-        for (unsigned int j = 0; j < methods; j++) {
-            if (method_getName(list[j]) != sel) continue;
-            sg_barIMPs[NSStringFromClass(cls)] = [NSValue valueWithPointer:(void *)method_getImplementation(list[j])];
-            class_replaceMethod(cls, sel, (IMP)sg_barHidden, method_getTypeEncoding(list[j]));
-            break;
-        }
-        free(list);
-    }
-    free(classes);
-}
-
 static void setAlone(BOOL alone, BOOL animated) {
     UIView *host = sg_host;
     if (alone == sg_alone || !host || (alone && !sg_open)) return;
@@ -818,10 +706,10 @@ static void setAlone(BOOL alone, BOOL animated) {
     // lines' tap are given back even when the player can no longer be measured.
     if (alone && !l.ok) return;
     sg_alone = alone;
-    refreshStatusBar();
     if (alone) {
         [sg_rest invalidate];
         sg_rest = nil;
+        l.stage = aloneStage(host, l);
     }
     SGRPlayerLyricsOverlay *overlay = objc_getAssociatedObject(host, &kOverlayKey);
     // Layout and opacity have their own timing; Reduce Motion dissolves the layout in place.
@@ -836,17 +724,12 @@ static void setAlone(BOOL alone, BOOL animated) {
     void (^fade)(void) = ^{
         if (overlay.superview) overlay.lyrics.extrasHidden = alone;
         fadeControls(alone);
-        fadeTop(alone);
         // After the bar's alpha too, not before it: the mask covers the lines' room above the progress
         // bar, and when the lines are alone there is nothing left to clip them above (clipStageAboveControls).
         if (overlay.superview) clipStageAboveControls(overlay);
     };
     sg_wake.enabled = alone;
-    // A line's tap seeks whether the controls are up or not: it is the one way to jump to a line ahead.
-    if (overlay) {
-        overlay.lyrics.margin = kAloneMargin;
-        letLinesSeek(overlay, YES);
-    }
+    if (overlay) letLinesSeek(overlay, !alone);
     if (animated) {
         SGRAnimateLayout(host, move, nil);
         // Going, the controls take their time, since nobody waits on them; coming back at a touch, they answer at
@@ -901,24 +784,6 @@ static void noteBlockedOpen(void) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         retryBlockedOpen();
     });
-}
-
-// The header row's own view: the close button, the context line and ⋯, in the unit Spotify lays out at
-// the top. Found through the controller that owns the view, since the row has no identifier of its own.
-static UIView *headerRowView(void) {
-    UIView *host = sg_host;
-    if (!host) return nil;
-    __block UIView *found = nil;
-    SGForEachView(host, ^(UIView *view) {
-        if (found) return;
-        UIResponder *owner = view.nextResponder;
-        if (![owner isKindOfClass:UIViewController.class]) return;
-        if (![NSStringFromClass(owner.class) containsString:@"HeaderElementsUnit"]) return;
-        UIView *row = ((UIViewController *)owner).viewIfLoaded;
-        // The row Spotify is drawing: not the DJ's unit, and not one whose view is still empty.
-        if (row && row.superview && row != host && !row.hidden && row.bounds.size.height >= 1) found = row;
-    });
-    return found;
 }
 
 static void setOpen(BOOL open, BOOL animated) {
@@ -1000,18 +865,9 @@ static void setOpen(BOOL open, BOOL animated) {
         overlay.stage.alpha = open ? 1 : 0;
         overlay.stage.transform = open ? CGAffineTransformIdentity : entering;
     };
-    // One move at a time: a completion that arrives after a newer one is not this move's to finish.
-    NSUInteger token = ++sg_moveToken;
     void (^settled)(BOOL) = ^(BOOL finished) {
-        if (token != sg_moveToken) return;
-        sg_moveToken++;
         sg_moving = NO;
-        if (sg_open) {
-            // The lines take the player at once: the header, the track row, the small cover and the
-            // controls go as the lines land, and a tap brings them back.
-            setAlone(YES, YES);
-            return;
-        }
+        if (sg_open) return;   // opened again while it was going away
         SGRSingControlRemoveForPage(overlay.stage);
         SGRPlayerSetLyricsCoverHidden(NO);
         [overlay removeFromSuperview];
@@ -1031,14 +887,6 @@ static void setOpen(BOOL open, BOOL animated) {
         };
         SGRAnimateLayout(host, move, done);
         SGRAnimate(SGRMotionFade, fade, done);
-        // An animation that never reports back -- the player closed, the view rebuilt under it -- would leave
-        // the player half way for good: no layout pass may run, and the lines stay over the cover with the
-        // controls up. The longest move is a second; after that the move is finished here instead.
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            if (token != sg_moveToken || !sg_moving) return;
-            SGLog(@"redesign player: the lyrics' move never finished, so it is finished here");
-            settled(YES);
-        });
         // The lines come in behind the cover leaving, and go before it comes back.
         [UIView animateWithDuration:open ? kLyricsIn : kLyricsOut delay:open ? kLyricsInDelay : 0
                             options:UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionBeginFromCurrentState
@@ -1065,9 +913,6 @@ void SGRPlayerToggleLyrics(void) {
     }
     // The button can be tapped before the first lines arrive; the open is remembered until they do.
     if (!sg_open && !SGRPlayerLyricsAvailable()) {
-        // The tap asks the sources again, from the first one, so a track whose last look ended with
-        // nothing gets another walk instead of the same kept answer.
-        SGKaraokeRetryLyrics(SGKaraokePlayingTrack());
         noteBlockedOpen();
         return;
     }
@@ -1137,32 +982,13 @@ static void replace(void) {
     lookedAgain = 0;
     placeTitleRow(l);
     sg_floating.viewIfLoaded.alpha = sg_open ? 0 : 1;
-    if (!sg_open) {
-        // A close that was cut short can leave the lines drawn over the player with the player closed.
-        // A pass of the layout puts them away and gives the top back, so the player is never left with
-        // lines it cannot leave.
-        SGRPlayerLyricsOverlay *stale = objc_getAssociatedObject(host, &kOverlayKey);
-        if (stale.superview) {
-            [stale removeFromSuperview];
-            SGRSingControlRemoveForPage(stale.stage);
-            SGRPlayerSetLyricsCoverHidden(NO);
-            fadeTop(NO);
-            SGLog(@"redesign player: lines left over a closed player were put away");
-        }
-        return;
-    }
+    if (!sg_open) return;
     SGRPlayerLyricsOverlay *overlay = objc_getAssociatedObject(host, &kOverlayKey);
     if (!overlay.superview) return;
     if (overlay.superview == host && host.subviews.lastObject != overlay) [host bringSubviewToFront:overlay];
-    if (!sg_alone) {
-        // The lines take the player as soon as they are up. A pass that ran before the player could be
-        // measured left them with the controls; this one gives them the player.
-        setAlone(YES, NO);
-    }
     if (sg_alone) {
-        // The title row and the header go again on every pass: Spotify draws its title row back on a
-        // track of its own, and a row left half drawn under the lines is a row the phone cannot press.
-        fadeTop(YES);
+        l.stage = aloneStage(host, l);
+        fadeControls(YES);
     }
     place(overlay, host, l);
     overlay.thumb.transform = thumbTransform(l);
@@ -1185,7 +1011,6 @@ static void replace(void) {
         SGRPlayerWake *wake = [SGRPlayerWake new];
         [host addGestureRecognizer:wake];
         sg_wake = wake;
-        [host addGestureRecognizer:[SGRPlayerTapProbe new]];
         SGLog(@"redesign player: the lyrics have the player's view %.0fx%.0f", host.bounds.size.width, host.bounds.size.height);
     }
     replace();
@@ -1390,7 +1215,6 @@ static SGRPlayerLyricsWatcher *sg_watcher;
 %ctor {
     if (!SGRedesignedUI()) return;
     %init;
-    hookStatusBarPages();
     sg_watcher = [SGRPlayerLyricsWatcher new];
     SGAddPlayerStateObserver(sg_watcher);
     [NSNotificationCenter.defaultCenter addObserverForName:SGLocalFileEditsDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {

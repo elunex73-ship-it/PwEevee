@@ -6,7 +6,6 @@
 // hands the lines over.
 #import "Core/SGCore.h"
 #import "Core/SGURLSession.h"
-#import "Shared/Venmoth/Venmoth.h"
 #import "Shared/Compatibility/Mods.h"
 #import "Lyrics.h"
 #import "Shared/LocalFiles/LocalFiles.h"
@@ -35,7 +34,6 @@ static NSMutableSet<NSString *> *sg_requested;
 static NSMutableSet<NSString *> *sg_asking;
 static NSMutableDictionary<NSString *, NSNumber *> *sg_losses;   // requests lost in a row, by track
 static NSMutableSet<NSString *> *sg_looking;   // asked of the sources or spclient right now (SGKaraokeLooking)
-static NSMutableSet<NSString *> *sg_spotifyAsked;   // asked of spclient for this look, so it is not asked twice
 static NSMutableDictionary<NSString *, NSNumber *> *sg_requestGeneration;
 static NSDictionary<NSString *, NSString *> *sg_spclientHeaders;
 static NSMutableArray<void (^)(NSDictionary<NSString *, NSString *> *)> *sg_headersWaiting;   // SGSpclientHeaders
@@ -247,8 +245,6 @@ BOOL SGEeveeLyricsOn(void) {
 static BOOL requestFromSpotify(NSString *trackID) {
     NSDictionary<NSString *, NSString *> *headers = sg_spclientHeaders;
     if (!headers || SGLyricsStandAsideForEevee()) return NO;
-    // Spotify is asked once per look: the track only gets its sections asked for again after a retry.
-    [sg_spotifyAsked addObject:trackID];
     [sg_requested addObject:trackID];
     [sg_asking addObject:trackID];
     [sg_looking addObject:trackID];
@@ -290,25 +286,6 @@ static BOOL requestFromSpotify(NSString *trackID) {
         });
     }] resume];
     return YES;
-}
-
-// The sources are asked again from the first one, for a track whose last look ended with nothing: the
-// player's lyrics button does this when it is tapped and the lines are not there. A look still out is
-// left alone, so a tap cannot start a second one.
-void SGKaraokeRetryLyrics(NSString *trackID) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (!trackID.length || SGKaraokeLooking(trackID)) return;
-        sg_requestGeneration[trackID] = @(sg_requestGeneration[trackID].unsignedIntegerValue + 1);
-        [sg_lyrics removeObjectForKey:trackID];
-        [sg_requested removeObject:trackID];
-        [sg_asking removeObject:trackID];
-        [sg_looking removeObject:trackID];
-        [sg_spotifyAsked removeObject:trackID];
-        [sg_losses removeObjectForKey:trackID];
-        SGLyricsForgetTrack(trackID);
-        SGKaraokeRequestLyrics(trackID);
-        announce(trackID);
-    });
 }
 
 void SGKaraokeAskSpotifyForTiming(NSString *trackID) {
@@ -368,24 +345,14 @@ void SGKaraokeRequestLyrics(NSString *trackID) {
     [sg_asking addObject:trackID];
     [sg_looking addObject:trackID];
     NSUInteger generation = sg_requestGeneration[trackID].unsignedIntegerValue;
-    // Spotify's own timed lyrics are asked for beside the chain when its metadata says it has them. The
-    // chain takes seconds (Musixmatch is asked first and answers on its own time), and the player's
-    // lyrics button stays dim until the first lines are in, so the quicker answer is the one that opens
-    // it; the chain's answer replaces Spotify's when it is timed better.
-    if (SGLyricsSpotifyHas(trackID) == 1) requestFromSpotify(trackID);
     void (^answered)(SGLyricsResult *) = ^(SGLyricsResult *lyrics) {
         if (generation != sg_requestGeneration[trackID].unsignedIntegerValue) return;
         [sg_looking removeObject:trackID];
         if (lyrics.karaokeLines) {
             [sg_asking removeObject:trackID];
             [sg_losses removeObjectForKey:trackID];
-            // The finer set is the one that keeps the sung line on the word being sung: Spotify answers
-            // beside the chain now, and a coarser answer must not take its timing away.
-            NSArray<SGKaraokeLine *> *kept = sg_lyrics[trackID];
-            if (!kept || SGKaraokeLinesTiming(kept) <= SGKaraokeLinesTiming(lyrics.karaokeLines)) {
-                keep(trackID, lyrics.karaokeLines);   // on the main queue, where the sources answer
-                SGLyricsSetCredit(trackID, lyrics.provider);
-            }
+            keep(trackID, lyrics.karaokeLines);   // on the main queue, where the sources answer
+            SGLyricsSetCredit(trackID, lyrics.provider);
             // Plain text is shown while Spotify is asked whether it has the song timed; it has no local file.
             if (local || SGKaraokeLinesTiming(lyrics.karaokeLines) != SGKaraokeTimingNone) return;
         } else if (local) {
@@ -405,10 +372,8 @@ void SGKaraokeRequestLyrics(NSString *trackID) {
         }
         [sg_asking removeObject:trackID];
         [sg_requested removeObject:trackID];
-        // Spotify is asked next, so the look goes on; with nothing to ask it with, it is over. It is not
-        // asked twice when it was asked beside the chain already.
-        if ([sg_spotifyAsked containsObject:trackID]) announce(trackID);
-        else if (!requestFromSpotify(trackID)) announce(trackID);
+        // Spotify is asked next, so the look goes on; with nothing to ask it with, it is over.
+        if (!requestFromSpotify(trackID)) announce(trackID);
     };
     if (sg_ownSources || selectedSource) {
         SGLyricsFetch(trackID, answered);
@@ -431,7 +396,6 @@ void SGKaraokeSetProviderForTrack(NSString *trackID, NSString *providerKey) {
     [sg_requested removeObject:trackID];
     [sg_asking removeObject:trackID];
     [sg_looking removeObject:trackID];
-    [sg_spotifyAsked removeObject:trackID];
     [sg_losses removeObjectForKey:trackID];
     SGKaraokeRequestLyrics(trackID);
 }
@@ -621,16 +585,10 @@ static SGKaraokeTrackWatcher *sg_trackWatcher;
     sg_lyrics = [NSMutableDictionary dictionary];
     sg_requested = [NSMutableSet set];
     sg_asking = [NSMutableSet set];
-    sg_spotifyAsked = [NSMutableSet set];
     sg_requestGeneration = [NSMutableDictionary dictionary];
     sg_losses = [NSMutableDictionary dictionary];
     sg_looking = [NSMutableSet set];
     sg_ownSources = SGLyricsEnabled();
-    // While EeveeSpotify's lyrics answer Spotify's page, the sources still answer the redesign's own
-    // lyrics view, the lock screen and the Live Activity. LyricsHook stays off (SGLyricsEnabled), so
-    // Spotify's request is EeveeSpotify's alone and nothing answers it twice. "venmoth's tweak
-    // settings › Word-by-word lyrics" turns this off again.
-    if (SGEnabled(SGKeyVenmothWordLyrics) && !sg_ownSources && SGLyricsOrder().count > 0) sg_ownSources = YES;
     // A rename gives the file playing a new lyrics key at once, with no new state from the player to
     // bring it here, so the new key is asked for now; the redesign's lyrics view shows what comes in.
     // Posted on the main thread.

@@ -27,9 +27,9 @@ SGModSection *SGLyricsSourcesSection(BOOL namingSource) {
     if (namingSource) [rows addObject:SGOptionRow(@"Show source", nil, SGKeyLyricsCredit)];
     if (SGEeveeLyricsOn()) {
         [rows addObject:SGOptionRow(@"Use these sources anyway", @"Only if EeveeSpotify's lyrics are really off", SGKeyLyricsBesideEevee)];
-        return SGNotedSection(@"Sources", rows, @"EeveeSpotify's lyrics answer Spotify's own lyrics page, so these sources stay out of that "
-                                                @"request: both answering froze Spotify after launch. They still feed the redesign's "
-                                                @"lyrics, the lock screen and the Live Activity.");
+        return SGNotedSection(@"Sources", rows, @"EeveeSpotify's lyrics are on, so it answers Spotify's lyrics and these sources stay "
+                                                @"off: both answering froze Spotify after launch. Turn its lyrics off in its own "
+                                                @"settings to use these.");
     }
     return SGSection(@"Sources", rows);
 }
