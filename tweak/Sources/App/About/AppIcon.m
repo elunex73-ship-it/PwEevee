@@ -25,6 +25,7 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *catalogEntries(void) {
                 @"file": file,
                 @"title": [item[@"title"] isKindOfClass:NSString.class] ? item[@"title"] : file,
                 @"category": [item[@"category"] isKindOfClass:NSString.class] ? item[@"category"] : @"Icons",
+                @"tint": [item[@"tint"] isKindOfClass:NSString.class] ? item[@"tint"] : @"",
             }];
         }
         if (!list.count) {
@@ -145,6 +146,26 @@ static NSString *currentFile(void) {
         if ((!name && !alternateName(entry[@"file"])) || [alternateName(entry[@"file"]) isEqualToString:name]) return entry[@"file"];
     if (isCustomName(name)) return kCustomFile;
     return catalogEntries().firstObject[@"file"];
+}
+
+// "#RRGGBB" as a colour, nil for anything else.
+static UIColor *tintFromHex(NSString *hex) {
+    if (![hex isKindOfClass:NSString.class]) return nil;
+    NSString *text = [hex stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"# "]];
+    unsigned value = 0;
+    if (text.length != 6 || ![[NSScanner scannerWithString:text] scanHexInt:&value]) return nil;
+    return [UIColor colorWithRed:((value >> 16) & 0xFF) / 255.0 green:((value >> 8) & 0xFF) / 255.0
+                            blue:(value & 0xFF) / 255.0 alpha:1];
+}
+
+// The colour the icon the app wears is styled in: the catalog's tint for it, nil for the icons that
+// carry none, which keep Spotify's green. The launch screen takes its disc and its bar from this, so
+// an icon with a colour of its own shows it before the app is up. Main queue.
+UIColor *SGAppIconTintColor(void) {
+    NSString *file = currentFile();
+    for (NSDictionary<NSString *, NSString *> *entry in catalogEntries())
+        if ([[entry[@"file"] lowercaseString] isEqualToString:file.lowercaseString]) return tintFromHex(entry[@"tint"]);
+    return nil;
 }
 
 static NSString *titleOf(NSString *file) {

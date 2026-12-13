@@ -6,6 +6,7 @@
 #import <math.h>
 #import "Core/SGCore.h"
 #import "Shared/Venmoth/Venmoth.h"
+#import "About/About.h"
 
 static const NSTimeInterval kLeast = 0.8;    // the bar is on screen at least this long, however fast the app is
 static const NSTimeInterval kSettle = 0.2;   // the app's screen must stay up this long before the bar crosses
@@ -42,8 +43,23 @@ static NSInteger visibleChildren(UIView *view) {
     return count;
 }
 
-static UIColor *litGreen(void) { return [UIColor colorWithRed:0.118 green:0.843 blue:0.376 alpha:1]; }      // #1ED760
-static UIColor *dimGreen(void) { return [UIColor colorWithRed:0.051 green:0.216 blue:0.125 alpha:1]; }       // a dark #1ED760
+// The disc and the bar wear the colour of the icon the app has on the Home Screen, and Spotify's green
+// for the icons that carry none of their own (AppIcon.m reads it from the icon catalog).
+static UIColor *litGreen(void) {
+    UIColor *tint = SGAppIconTintColor();
+    return tint ?: [UIColor colorWithRed:0.118 green:0.843 blue:0.376 alpha:1];      // #1ED760
+}
+
+static UIColor *dimGreen(void) {
+    CGFloat red = 0.051, green = 0.216, blue = 0.125, alpha = 1;                    // a dark #1ED760
+    UIColor *tint = SGAppIconTintColor();
+    if (tint && [tint getRed:&red green:&green blue:&blue alpha:&alpha]) {
+        red *= 0.28;
+        green *= 0.28;
+        blue *= 0.28;
+    }
+    return [UIColor colorWithRed:red green:green blue:blue alpha:1];
+}
 
 // The mark: a green disc with Spotify's three arcs on it, the long one on top.
 static void drawMark(CGContextRef ctx, CGRect rect) {

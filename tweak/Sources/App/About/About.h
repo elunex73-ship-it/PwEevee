@@ -33,6 +33,9 @@ extern NSString *const SGSigningHelpURL;
 NSString *SGSigningAppIdentifier(void);      // App ID without the team prefix, nil if unreadable
 BOOL SGSigningOpensFromLockScreen(void);     // YES when unreadable, so a build that works stays quiet
 SGModRow *SGSigningWarningRow(void);          // nil while the signature is sound
+// AppIcon.m: the colour the icon the app wears is styled in, nil for the icons with none of their
+// own. The launch screen takes its disc and its bar from it.
+UIColor *SGAppIconTintColor(void);
 void SGCheckSigningOnce(void);
 // The sideloading profile's ExpirationDate: nil when the app carries none (TrollStore, Xcode install).
 NSDate *SGSigningExpiryDate(void);
