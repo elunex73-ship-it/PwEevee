@@ -1,18 +1,45 @@
 // The app's own launch screen: a dark card, the mark, "Launching Spotify", a bar of blocks that fills
-// as the app starts, and a credit under it. It covers Spotify's launch image and its first frames, and
-// goes by itself after the bar is full; nothing waits on the app's own loading, so a slow start never
-// leaves it up.
+// as the app starts, and a credit under it. The bar follows the app's real start: it creeps toward its
+// last stretch while the app loads, and crosses it and goes once Spotify's own screen is up. The clock
+// is only the fallback for a start that never shows one.
 #import <QuartzCore/QuartzCore.h>
 #import <math.h>
 #import "Core/SGCore.h"
 
-static const NSTimeInterval kFill = 2.4;     // the bar crosses once in this long
-static const NSTimeInterval kHold = 0.35;    // full, before it goes
+static const NSTimeInterval kLeast = 0.8;    // the bar is on screen at least this long, however fast the app is
+static const NSTimeInterval kSettle = 0.2;   // the app's screen must stay up this long before the bar crosses
+static const NSTimeInterval kCross = 0.3;    // the last stretch takes this long once the screen is up
+static const NSTimeInterval kHold = 0.15;    // full, before it goes
 static const NSTimeInterval kFade = 0.3;
+static const NSTimeInterval kFallback = 7;   // no screen after this long is a start that never shows one
+static const CGFloat kWaitingMost = 0.92;    // where the bar waits until the app's screen is up
 static const NSInteger kBlocks = 36;
 static const CGFloat kCardInset = 10, kCardRadius = 30, kBlockHeight = 7, kBlockGap = 4;
 
 static UIWindow *sg_launchWindow;
+
+// Spotify's own window, or nothing this screen is in.
+static UIWindow *mainWindow(void) {
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        if (((UIWindowScene *)scene).activationState != UISceneActivationStateForegroundActive) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            if (window == sg_launchWindow || window.hidden || window.alpha < 0.05) continue;
+            if (window.windowLevel != UIWindowLevelNormal) continue;
+            if (!window.rootViewController.viewIfLoaded.window) continue;
+            return window;
+        }
+    }
+    return nil;
+}
+
+static NSInteger visibleChildren(UIView *view) {
+    NSInteger count = 0;
+    for (UIView *child in view.subviews) {
+        if (!child.hidden && child.alpha > 0.05 && child.bounds.size.width > 1 && child.bounds.size.height > 1) count++;
+    }
+    return count;
+}
 
 static UIColor *litGreen(void) { return [UIColor colorWithRed:0.118 green:0.843 blue:0.376 alpha:1]; }      // #1ED760
 static UIColor *dimGreen(void) { return [UIColor colorWithRed:0.051 green:0.216 blue:0.125 alpha:1]; }       // a dark #1ED760
@@ -113,6 +140,14 @@ static void drawMark(CGContextRef ctx, CGRect rect) {
     UILabel *_credit;
     CADisplayLink *_link;
     CFTimeInterval _started;
+    // What the app's window looked like when this screen came up, so its own first screen can be told
+    // from the launch time one: a different root, or the content it adds once it is drawn.
+    __weak UIViewController *_firstRoot;
+    NSInteger _firstChildren;
+    CFTimeInterval _readySince;
+    BOOL _crossing;
+    CGFloat _crossFrom;
+    CFTimeInterval _crossStarted;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -171,19 +206,61 @@ static void drawMark(CGContextRef ctx, CGRect rect) {
     _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick)];
     [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     _bar.progress = 0;
+    UIWindow *window = mainWindow();
+    _firstRoot = window.rootViewController;
+    _firstChildren = window ? visibleChildren(window.rootViewController.viewIfLoaded) : 0;
+}
+
+// YES once Spotify's own screen is the one on show: the window's root is no longer the one that was
+// there when this screen came up, or it has drawn the content it had not drawn then.
+- (BOOL)appScreenUp {
+    UIWindow *window = mainWindow();
+    UIViewController *root = window.rootViewController;
+    UIView *view = root.viewIfLoaded;
+    if (!view) return NO;
+    if (!_firstRoot) {
+        // The app's window came after this screen: what it starts with is the state to compare with,
+        // not the change itself, or the bar would cross the moment the window appeared.
+        _firstRoot = root;
+        _firstChildren = visibleChildren(view);
+        return NO;
+    }
+    if (root != _firstRoot) return YES;
+    return visibleChildren(view) >= _firstChildren + 2;
 }
 
 - (void)tick {
-    CFTimeInterval elapsed = CACurrentMediaTime() - _started;
-    CGFloat t = MIN(1, elapsed / kFill);
-    // Ease in and out, so the bar starts and stops softly instead of ticking off the blocks evenly.
-    CGFloat eased = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2;
-    _bar.progress = eased;
-    if (elapsed >= kFill + kHold && _link) {
-        [_link invalidate];
-        _link = nil;
-        [self leave];
+    CFTimeInterval now = CACurrentMediaTime();
+    CFTimeInterval elapsed = now - _started;
+    if (!_crossing) {
+        if ([self appScreenUp]) {
+            if (_readySince == 0) _readySince = now;
+        } else {
+            _readySince = 0;
+        }
+        BOOL ready = _readySince > 0 && now - _readySince >= kSettle && elapsed >= kLeast;
+        // The clock is the fallback only: a start that never shows a screen still lets the bar go.
+        BOOL late = elapsed >= kFallback;
+        if (ready || late) {
+            _crossing = YES;
+            _crossFrom = _bar.progress;
+            _crossStarted = now;
+            SGLog(@"launch screen: %@ after %.2fs, bar at %.0f%%", ready ? @"the app's screen is up" : @"fallback, no screen", elapsed, _bar.progress * 100);
+        }
     }
+    if (_crossing) {
+        CGFloat t = MIN(1, (now - _crossStarted) / kCross);
+        _bar.progress = _crossFrom + (1 - _crossFrom) * t;
+        if (now - _crossStarted >= kCross + kHold && _link) {
+            [_link invalidate];
+            _link = nil;
+            [self leave];
+        }
+        return;
+    }
+    // While the app starts, the bar creeps toward its last stretch and waits there, so it moves with a
+    // slow start and does not finish before the screen does.
+    _bar.progress = kWaitingMost * (1 - exp(-elapsed / 1.3));
 }
 
 - (void)leave {
