@@ -22,6 +22,7 @@
 // id=QueueButtonNowPlaying 47x32.
 #import <substrate.h>
 #import "Core/SGCore.h"
+#import "Shared/Venmoth/Venmoth.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Shared/Player/PlayerState.h"
 #import "Shared/Compatibility/Mods.h"
@@ -690,13 +691,32 @@ static void lowerRow(UIView *row) {
     SGRPlayerVanish(sharedBy);
     SGRPlayerVanish(arrangedAround(sharedBy, host));
 
-    // EeveeSpotify's wide "Custom lyrics view" pill sat in the middle of the row, over the glyphs'
-    // own places, and it opened EeveeSpotify's lyrics rather than the redesign's lines. The row is
-    // the Music app's three glyphs again, spread the way 3.1 had them: lyrics left, Connect in the
-    // middle, queue right (issue #15 is fixed by the pill going). The lyrics glyph is the way to the
-    // redesign's karaoke lines (PlayerLyrics.x), which sweep the words as they are sung.
-    BOOL eeveePill = hideEeveeLyricsPill(host);
+    // With "Centered footer buttons" on (the build's default), EeveeSpotify's wide "Custom lyrics view"
+    // pill goes and the row is the Music app's three glyphs at 20/50/80, the way 3.1 had them: lyrics
+    // left, Connect in the middle, queue right. The lyrics glyph opens the redesign's karaoke lines
+    // (PlayerLyrics.x), which sweep the words as they are sung. Off, the pill stays and the glyphs take
+    // the places 3.6.0 gave them around it.
+    UIView *eeveePillView = nil;
+    BOOL eeveePill = NO;
     CGFloat lyricX = kLeading, connectX = kMiddle, queueX = kTrailing;
+    if (SGEnabled(SGKeyVenmothCenterFooter)) {
+        eeveePill = hideEeveeLyricsPill(host);
+    } else {
+        eeveePillView = footerEeveeLyricsPill(host);
+        UIView *item = arrangedAround(eeveePillView, host) ?: eeveePillView;
+        CGRect frame = item ? [item convertRect:item.bounds toView:host] : CGRectZero;
+        eeveePill = eeveePillView != nil;
+        lyricX = eeveePill ? (width < 360 ? 0.07 : 0.09) : kLeading;
+        CGFloat minConnect = width < 360 ? 0.23 : 0.17;
+        connectX = eeveePill ? MIN(kMiddle, MAX(minConnect, (CGRectGetMinX(frame) - 30) / width)) : kMiddle;
+        queueX = eeveePill ? (width < 360 ? 0.90 : 0.92) : kTrailing;
+        if (eeveePill) {
+            CGFloat connectLeft = connectX * width - 22;
+            if (lyricX * width + 22 > connectLeft - 8) lyricX = MAX(0.05, (connectLeft - 30) / width);
+            CGFloat pillRight = CGRectGetMaxX(frame);
+            if (queueX * width - 24 < pillRight + 8) queueX = MIN(0.95, (pillRight + 32) / width);
+        }
+    }
     SGRGlyphButton *lyrics = lyricsGlyphIn(host);
     lyrics.bounds = CGRectMake(0, 0, 44, 44);
     lyrics.center = CGPointMake(round(width * (rtl ? 1 - lyricX : lyricX)), middleY);
@@ -709,7 +729,7 @@ static void lowerRow(UIView *row) {
     if (deviceBySave) {
         // The device picker is in the title row now. Leave Connect in the tree, hidden, so the glyph's
         // tap can still fire its own output-switcher action.
-        hideFooterConnect(host, nil);
+        hideFooterConnect(host, eeveePillView);
     } else {
         restoreFooterConnect(host);
         connect = SGRFindByIdentifier(host, @"Components.ConnectButtonOutputSwitcher", &kConnectKey);
@@ -739,7 +759,7 @@ static void lowerRow(UIView *row) {
     lowerRow(host);
     if (!deviceBySave) {
         coverConnect(arrangedAround(connect, host), glyph);
-        isolateConnectGlyph(connect, glyph, host, nil);
+        isolateConnectGlyph(connect, glyph, host, eeveePillView);
     }
     [host bringSubviewToFront:lyrics];
 
@@ -785,14 +805,17 @@ static void styleDJFooter(UIViewController *unit) {
     UIView *sharedBy = SGRFindByIdentifier(host, @"Components.UI.SharedByChip", &kSharedByKey);
     SGRPlayerVanish(sharedBy);
     SGRPlayerVanish(arrangedAround(sharedBy, host));
-    // DJ or not, the row keeps the three glyphs' even spread; EeveeSpotify's pill goes.
-    BOOL eeveePill = hideEeveeLyricsPill(host);
+    // The DJ row follows the same switch: centered, the pill goes with the three glyphs' even spread.
+    UIView *eeveePillView = nil;
+    BOOL eeveePill = NO;
+    if (SGEnabled(SGKeyVenmothCenterFooter)) eeveePill = hideEeveeLyricsPill(host);
+    else eeveePillView = footerEeveeLyricsPill(host);
     CGFloat lyricX = kLeading;
     BOOL deviceBySave = deviceGlyphVisible();
     UIView *connect = SGRFindByIdentifier(host, @"Components.ConnectButtonOutputSwitcher", &kConnectKey);
     UIView *glyph = nil;
     if (deviceBySave) {
-        hideFooterConnect(host, nil);
+        hideFooterConnect(host, eeveePillView);
     } else {
         restoreFooterConnect(host);
         CGFloat connectX = kMiddle;
@@ -813,7 +836,7 @@ static void styleDJFooter(UIViewController *unit) {
     // must not hide.
     if (!deviceBySave) {
         sg_footerKeepLabels = dj;
-        isolateConnectGlyph(connect, glyph, host, nil);
+        isolateConnectGlyph(connect, glyph, host, eeveePillView);
         sg_footerKeepLabels = nil;
     }
     [host bringSubviewToFront:lyrics];

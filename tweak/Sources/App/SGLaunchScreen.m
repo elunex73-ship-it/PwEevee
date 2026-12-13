@@ -5,6 +5,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <math.h>
 #import "Core/SGCore.h"
+#import "Shared/Venmoth/Venmoth.h"
 
 static const NSTimeInterval kLeast = 0.8;    // the bar is on screen at least this long, however fast the app is
 static const NSTimeInterval kSettle = 0.2;   // the app's screen must stay up this long before the bar crosses
@@ -319,6 +320,8 @@ static void attemptLaunchScreen(NSInteger tries) {
 }
 
 __attribute__((constructor)) static void sg_launchScreenEntry(void) {
+    // "venmoth's tweak settings › Custom loading screen": off, Spotify's own launch image stays.
+    if (!SGEnabled(SGKeyVenmothLaunchScreen)) return;
     dispatch_async(dispatch_get_main_queue(), ^{
         attemptLaunchScreen(25);
     });

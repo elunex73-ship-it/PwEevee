@@ -25,6 +25,7 @@
 #import "Shared/StatsFM/StatsFMPage.h"
 #import "Shared/Navigation/Wrapped.h"
 #import "App/About/About.h"
+#import "App/VenmothSettings.h"
 #import "Pages.h"
 #import "Shared/AutoMix/AutoMix.h"
 #import "Diagnostics/FlexGate.h"
@@ -111,6 +112,11 @@ UIViewController *SGModSettingsPage(void) {
         [notices addObject:signing];
     }
     if (notices.count) [sections addObject:SGSection(nil, notices)];
+
+    // This build's own changes, together on one page of their own.
+    SGModRow *venmoth = pageRow(@"venmoth's tweak settings", @"wand.and.stars", ^UIViewController *{ return SGVenmothSettingsPage(); });
+    venmoth.value = ^NSString *{ return @"This build's changes"; };
+    [sections addObject:SGSection(nil, @[venmoth])];
 
     // EeveeSpotify is the one mod in this build. Its settings are PwEevee's settings now, not a second
     // surface; its local playlist download lives on PwEevee's Downloads page.
