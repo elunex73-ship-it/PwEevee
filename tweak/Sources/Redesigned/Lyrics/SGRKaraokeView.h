@@ -5,6 +5,9 @@
 // Hides Spotify's own lyrics next to this view while it has lyrics to show, and brings them back when not.
 - (void)syncSiblings;
 @property (nonatomic, readonly) UIEdgeInsets lineInsets;
+// The room at each side of the lines, kMargin's 24 unless the player narrows it. The lines are measured
+// again for the new width, since a narrower margin lets more of a line fit on one row.
+@property (nonatomic) CGFloat margin;
 // duration 0 moves everything at once.
 - (void)setLineInsets:(UIEdgeInsets)insets duration:(NSTimeInterval)duration;
 - (void)useCompactFontSize:(CGFloat)size;

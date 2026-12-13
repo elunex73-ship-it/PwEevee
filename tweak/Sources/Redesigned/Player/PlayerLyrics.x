@@ -46,6 +46,8 @@ static const CGFloat kLyricsTop = 20;          // between the title row and the 
 static const CGFloat kLyricsBottom = 8;        // above the progress bar
 static const CGFloat kAloneTop = 140;          // above the first line while the lines are alone: the header's room, kept so they sit near the middle
 static const CGFloat kAloneBottom = 56;        // below the last line's room while they are alone, clear of the bottom edge
+static const CGFloat kAloneMargin = 12;        // the room at each side of the lines while they are alone, close to the edges
+static const CGFloat kLyricsMargin = 24;       // the same with the controls up, the view's own
 // The lines are a surface arriving, not something moving: they come up from just under full size as the
 // room for them opens, and go at once when it closes. An exit the eye waits through reads as a stall.
 static const CGFloat kLyricsEnterScale = 0.96;
@@ -153,15 +155,17 @@ static BOOL sg_usableUnit(UIView *view);
 // not in, so the add button and the menu that rode up with it are past Spotify's own reach. Asked here
 // directly, the row answers for where it is drawn.
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
-    // Alone, the room is the overlay's own: its pull down puts the player back, and the controls under it
-    // are faded out of reach anyway.
-    if (sg_alone) return self;
     UIView *hit = [super hitTest:point withEvent:event];
+    BOOL onLine = hit && hit != self && [NSStringFromClass(object_getClass(hit)) containsString:@"SGRKaraokeLine"];
+    // A line's own tap seeks, alone or with the controls: it is the one way to jump to a line ahead.
+    if (onLine) return hit;
     // The cover beside the lines puts the player back when it is tapped.
-    if (hit && hit != self && (hit == _thumb || [hit isDescendantOfView:_thumb])) return hit;
-    // A line's own tap seeks. Everything else of the lines' room is only drawn, so a play button under it
+    if (hit && hit != self && (hit == _thumb || [hit isDescendantOfView:_thumb])) return sg_alone ? self : hit;
+    // Alone, the rest of the room is the overlay's own: its pull down puts the player back, and a tap on
+    // it wakes the controls. The controls under it are faded out of reach anyway.
+    if (sg_alone) return self;
+    // With the controls up, everything else of the lines' room is only drawn, so a play button under it
     // still answers instead of the room keeping the tap for itself.
-    if (hit && hit != self && [NSStringFromClass(object_getClass(hit)) containsString:@"SGRKaraokeLine"]) return hit;
     UIView *row = SGRPlayerLyricsOpen() ? infoUnitView() : nil;
     UIView *inRow = sg_usableUnit(row) ? [row hitTest:[row convertPoint:point fromView:self] withEvent:event] : nil;
     return inRow == row ? nil : inRow;
@@ -574,14 +578,15 @@ static CGRect aloneStage(UIView *host, SGRLyricsLayout l) {
     CGFloat bottom = CGRectGetMaxY(safe) - kLyricsBottom - kAloneBottom;
     // A player too short for that keeps the whole of the safe area's bottom instead, as it did before.
     if (bottom - top < kLivingHeight / 2) bottom = CGRectGetMaxY(safe) - kLyricsBottom;
-    return CGRectMake(CGRectGetMinX(l.stage), top, l.stage.size.width, bottom - top);
+    // The whole width of the player, not the artwork's: with nothing beside them to clear, the lines run
+    // to the screen's edges.
+    return CGRectMake(CGRectGetMinX(host.bounds), top, host.bounds.size.width, bottom - top);
 }
 
-// The lines' tap seeks, so it is off while they are alone. Back on a turn of the run loop later: the tap
-// that brought the controls back is still being handed round, and must not reach it.
+// The lines' tap seeks. Back on a turn of the run loop later: the tap that brought the controls back is
+// still being handed round, and must not reach it.
 static void letLinesSeek(SGRPlayerLyricsOverlay *overlay, BOOL seek) {
     void (^apply)(void) = ^{
-        if (seek == sg_alone) return;   // alone again since
         for (UIGestureRecognizer *recognizer in overlay.lyrics.gestureRecognizers) {
             if ([recognizer isKindOfClass:UITapGestureRecognizer.class]) recognizer.enabled = seek;
         }
@@ -773,12 +778,18 @@ static BOOL linesAlone(void) {
     return sg_open && sg_alone && sg_host.window != nil;
 }
 
-static void refreshStatusBar(void) {
-    UIViewController *root = sg_host.window.rootViewController;
-    UIViewController *page = sg_player ?: root;
-    while (page.presentedViewController) page = page.presentedViewController;
+// Every page is asked for its status bar again, not one: which page owns the bar is Spotify's to decide,
+// and the bar is redrawn only by the page that is asked.
+static void askForStatusBar(UIViewController *page) {
+    if (!page) return;
     [page setNeedsStatusBarAppearanceUpdate];
-    if (root) [root setNeedsStatusBarAppearanceUpdate];
+    for (UIViewController *child in page.childViewControllers) askForStatusBar(child);
+    askForStatusBar(page.presentedViewController);
+}
+
+static void refreshStatusBar(void) {
+    askForStatusBar(sg_host.window.rootViewController ?: sg_player);
+    askForStatusBar(sg_player);
 }
 
 // Spotify answers the status bar's question from more than one page, and a page that answers it itself is
@@ -851,7 +862,11 @@ static void setAlone(BOOL alone, BOOL animated) {
         if (overlay.superview) clipStageAboveControls(overlay);
     };
     sg_wake.enabled = alone;
-    if (overlay) letLinesSeek(overlay, !alone);
+    // A line's tap seeks whether the controls are up or not: it is the one way to jump to a line ahead.
+    if (overlay) {
+        overlay.lyrics.margin = alone ? kAloneMargin : kLyricsMargin;
+        letLinesSeek(overlay, YES);
+    }
     if (animated) {
         SGRAnimateLayout(host, move, nil);
         // Going, the controls take their time, since nobody waits on them; coming back at a touch, they answer at

@@ -1417,6 +1417,19 @@ typedef struct {
     return _band;
 }
 
+// The room at each side of the lines. The player narrows it while the lines have the screen to
+// themselves, so their text sits close to the edges; they are measured again for the wider rows.
+- (CGFloat)margin {
+    return _margin;
+}
+
+- (void)setMargin:(CGFloat)margin {
+    if (margin <= 0 || margin == _margin) return;
+    _margin = margin;
+    [self rebuild];
+    [self setNeedsLayout];
+}
+
 // The lines spring to the anchor of the new room the way they move on to a new line, the ones further
 // down a beat later, while the fade's edges and the credit travel over `duration`.
 - (void)setLineInsets:(UIEdgeInsets)insets duration:(NSTimeInterval)duration {
