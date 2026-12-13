@@ -43,16 +43,22 @@ static NSInteger visibleChildren(UIView *view) {
     return count;
 }
 
-// The disc and the bar wear the colour of the icon the app has on the Home Screen, and Spotify's green
-// for the icons that carry none of their own (AppIcon.m reads it from the icon catalog).
+// The disc and the bar: the teal of the Miku icon while "Miku style loading screen" is on, else the
+// colour of the icon the app has on the Home Screen (AppIcon.m reads it from the icon catalog), else
+// Spotify's green. The switch is off as the build ships.
+static UIColor *splashTint(void) {
+    if (SGEnabled(SGKeyVenmothMikuSplash)) return [UIColor colorWithRed:0.224 green:0.769 blue:0.710 alpha:1];   // #39C4B5
+    return SGAppIconTintColor();
+}
+
 static UIColor *litGreen(void) {
-    UIColor *tint = SGAppIconTintColor();
+    UIColor *tint = splashTint();
     return tint ?: [UIColor colorWithRed:0.118 green:0.843 blue:0.376 alpha:1];      // #1ED760
 }
 
 static UIColor *dimGreen(void) {
     CGFloat red = 0.051, green = 0.216, blue = 0.125, alpha = 1;                    // a dark #1ED760
-    UIColor *tint = SGAppIconTintColor();
+    UIColor *tint = splashTint();
     if (tint && [tint getRed:&red green:&green blue:&blue alpha:&alpha]) {
         red *= 0.28;
         green *= 0.28;
