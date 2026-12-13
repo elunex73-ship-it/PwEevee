@@ -47,7 +47,6 @@ static const CGFloat kLyricsBottom = 8;        // above the progress bar
 static const CGFloat kAloneTop = 140;          // above the first line while the lines are alone: the header's room, kept so they sit near the middle
 static const CGFloat kAloneBottom = 56;        // below the last line's room while they are alone, clear of the bottom edge
 static const CGFloat kAloneMargin = 12;        // the room at each side of the lines while they are alone, close to the edges
-static const CGFloat kLyricsMargin = 24;       // the same with the controls up, the view's own
 // The lines are a surface arriving, not something moving: they come up from just under full size as the
 // room for them opens, and go at once when it closes. An exit the eye waits through reads as a stall.
 static const CGFloat kLyricsEnterScale = 0.96;
@@ -155,20 +154,22 @@ static BOOL sg_usableUnit(UIView *view);
 // not in, so the add button and the menu that rode up with it are past Spotify's own reach. Asked here
 // directly, the row answers for where it is drawn.
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    // Closed, nothing of this overlay is in the way of the player: the add button, the artist name and
+    // the cover answer as they did before the lyrics were ever opened.
+    if (!SGRPlayerLyricsOpen()) return nil;
     UIView *hit = [super hitTest:point withEvent:event];
-    BOOL onLine = hit && hit != self && [NSStringFromClass(object_getClass(hit)) containsString:@"SGRKaraokeLine"];
-    // A line's own tap seeks, alone or with the controls: it is the one way to jump to a line ahead.
-    if (onLine) return hit;
+    // A tap that lands on the lines is theirs, alone or with the controls: it seeks to that line.
+    CGRect lines = _lyrics.superview ? [self convertRect:_lyrics.bounds fromView:_lyrics] : CGRectNull;
+    if (!CGRectIsNull(lines) && CGRectContainsPoint(lines, point)) return hit ?: self;
     // The cover beside the lines puts the player back when it is tapped.
-    if (hit && hit != self && (hit == _thumb || [hit isDescendantOfView:_thumb])) return sg_alone ? self : hit;
-    // Alone, the rest of the room is the overlay's own: its pull down puts the player back, and a tap on
-    // it wakes the controls. The controls under it are faded out of reach anyway.
-    if (sg_alone) return self;
-    // With the controls up, everything else of the lines' room is only drawn, so a play button under it
-    // still answers instead of the room keeping the tap for itself.
-    UIView *row = SGRPlayerLyricsOpen() ? infoUnitView() : nil;
+    if (hit && hit != self && (hit == _thumb || [hit isDescendantOfView:_thumb])) return hit;
+    // The title row's own controls (the menu, the add button, the artist) answer for themselves.
+    UIView *row = infoUnitView();
     UIView *inRow = sg_usableUnit(row) ? [row hitTest:[row convertPoint:point fromView:self] withEvent:event] : nil;
-    return inRow == row ? nil : inRow;
+    if (inRow && inRow != row) return inRow;
+    // Alone, the rest is the overlay's own: its pull down puts the player back and a tap wakes the
+    // controls. With the controls up every other touch passes to what is under it.
+    return sg_alone ? self : nil;
 }
 
 // Made on the first tap and kept afterward: it measures the song for its width before it can place a
@@ -336,7 +337,9 @@ static SGRLyricsLayout layoutIn(UIView *host) {
     // row is measured. End the lines at the title row then, instead of asking for a negative stage.
     CGFloat bottom = CGRectIsNull(bar) ? CGRectGetMaxY(row) : CGRectGetMinY(bar);
     if (bottom <= CGRectGetMaxY(row)) bottom = CGRectGetMaxY(row);
-    l.stage = CGRectMake(CGRectGetMinX(area), lines, area.size.width, bottom - kLyricsBottom - lines);
+    // The whole width of the player: the lines run to the screen's edges, with the karaoke view's own
+    // margin for the rest, whether they have the screen to themselves or the controls are up.
+    l.stage = CGRectMake(CGRectGetMinX(host.bounds), lines, host.bounds.size.width, bottom - kLyricsBottom - lines);
     l.cover = measuredCover ? cover : l.thumb;
     l.ok = l.stage.size.width >= 1 && l.stage.size.height > kLivingHeight / 2;
     return l;
@@ -790,6 +793,13 @@ static void askForStatusBar(UIViewController *page) {
 static void refreshStatusBar(void) {
     askForStatusBar(sg_host.window.rootViewController ?: sg_player);
     askForStatusBar(sg_player);
+    // The app-wide switch as well: the player answers the bar's question from a page of its own, and
+    // the bar followed its own answer on the phone. The IPA sets UIViewControllerBasedStatusBarAppearance
+    // to NO, so this is the one that is read.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [UIApplication.sharedApplication setStatusBarHidden:linesAlone() withAnimation:UIStatusBarAnimationFade];
+#pragma clang diagnostic pop
 }
 
 // Spotify answers the status bar's question from more than one page, and a page that answers it itself is
@@ -864,7 +874,7 @@ static void setAlone(BOOL alone, BOOL animated) {
     sg_wake.enabled = alone;
     // A line's tap seeks whether the controls are up or not: it is the one way to jump to a line ahead.
     if (overlay) {
-        overlay.lyrics.margin = alone ? kAloneMargin : kLyricsMargin;
+        overlay.lyrics.margin = kAloneMargin;
         letLinesSeek(overlay, YES);
     }
     if (animated) {
