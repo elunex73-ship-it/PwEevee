@@ -45,27 +45,29 @@ static NSInteger visibleChildren(UIView *view) {
 static UIColor *litGreen(void) { return [UIColor colorWithRed:0.118 green:0.843 blue:0.376 alpha:1]; }      // #1ED760
 static UIColor *dimGreen(void) { return [UIColor colorWithRed:0.051 green:0.216 blue:0.125 alpha:1]; }       // a dark #1ED760
 
-// The mark: a green disc with three round-ended arcs, turned a little the way Spotify's is.
+// The mark: a green disc with Spotify's three arcs on it, the long one on top.
 static void drawMark(CGContextRef ctx, CGRect rect) {
-    CGContextSaveGState(ctx);
-    CGRect square = rect;
-    CGFloat side = MIN(square.size.width, square.size.height);
-    CGRect circle = CGRectMake(CGRectGetMidX(square) - side / 2, CGRectGetMidY(square) - side / 2, side, side);
+    CGFloat side = MIN(rect.size.width, rect.size.height);
+    CGRect circle = CGRectMake(CGRectGetMidX(rect) - side / 2, CGRectGetMidY(rect) - side / 2, side, side);
     CGContextSetFillColorWithColor(ctx, litGreen().CGColor);
     CGContextFillEllipseInRect(ctx, circle);
-    CGContextTranslateCTM(ctx, CGRectGetMidX(circle), CGRectGetMidY(circle));
-    CGContextRotateCTM(ctx, -8 * M_PI / 180);
     CGContextSetStrokeColorWithColor(ctx, UIColor.blackColor.CGColor);
     CGContextSetLineCap(ctx, kCGLineCapRound);
-    CGContextSetLineWidth(ctx, side * 0.085);
-    // Three arcs of widening circles, all centred above the middle, so each one smiles under it.
-    static const CGFloat radii[] = {0.285, 0.205, 0.125};
+    CGContextSetLineWidth(ctx, side * 0.075);
+    // Each arc is a curve across the disc that bows up, the longest on top and the shortest at the
+    // bottom. The numbers are shares of the disc's side, from its top-left corner: start, the point
+    // the curve bends toward, and end.
+    static const CGFloat arcs[3][6] = {
+        {0.175, 0.375, 0.500, 0.155, 0.825, 0.375},
+        {0.255, 0.545, 0.500, 0.365, 0.745, 0.545},
+        {0.325, 0.705, 0.500, 0.555, 0.675, 0.705},
+    };
     for (int i = 0; i < 3; i++) {
-        CGFloat r = side * radii[i];
-        CGContextAddArc(ctx, 0, -side * 0.08, r, 55 * M_PI / 180, 125 * M_PI / 180, 0);
+        CGContextMoveToPoint(ctx, circle.origin.x + arcs[i][0] * side, circle.origin.y + arcs[i][1] * side);
+        CGContextAddQuadCurveToPoint(ctx, circle.origin.x + arcs[i][2] * side, circle.origin.y + arcs[i][3] * side,
+                                     circle.origin.x + arcs[i][4] * side, circle.origin.y + arcs[i][5] * side);
         CGContextStrokePath(ctx);
     }
-    CGContextRestoreGState(ctx);
 }
 
 @interface SGLaunchMark : UIView
