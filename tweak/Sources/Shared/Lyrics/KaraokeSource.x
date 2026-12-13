@@ -35,6 +35,7 @@ static NSMutableSet<NSString *> *sg_requested;
 static NSMutableSet<NSString *> *sg_asking;
 static NSMutableDictionary<NSString *, NSNumber *> *sg_losses;   // requests lost in a row, by track
 static NSMutableSet<NSString *> *sg_looking;   // asked of the sources or spclient right now (SGKaraokeLooking)
+static NSMutableSet<NSString *> *sg_spotifyAsked;   // asked of spclient for this look, so it is not asked twice
 static NSMutableDictionary<NSString *, NSNumber *> *sg_requestGeneration;
 static NSDictionary<NSString *, NSString *> *sg_spclientHeaders;
 static NSMutableArray<void (^)(NSDictionary<NSString *, NSString *> *)> *sg_headersWaiting;   // SGSpclientHeaders
@@ -246,6 +247,8 @@ BOOL SGEeveeLyricsOn(void) {
 static BOOL requestFromSpotify(NSString *trackID) {
     NSDictionary<NSString *, NSString *> *headers = sg_spclientHeaders;
     if (!headers || SGLyricsStandAsideForEevee()) return NO;
+    // Spotify is asked once per look: the track only gets its sections asked for again after a retry.
+    [sg_spotifyAsked addObject:trackID];
     [sg_requested addObject:trackID];
     [sg_asking addObject:trackID];
     [sg_looking addObject:trackID];
@@ -300,6 +303,7 @@ void SGKaraokeRetryLyrics(NSString *trackID) {
         [sg_requested removeObject:trackID];
         [sg_asking removeObject:trackID];
         [sg_looking removeObject:trackID];
+        [sg_spotifyAsked removeObject:trackID];
         [sg_losses removeObjectForKey:trackID];
         SGLyricsForgetTrack(trackID);
         SGKaraokeRequestLyrics(trackID);
@@ -364,6 +368,11 @@ void SGKaraokeRequestLyrics(NSString *trackID) {
     [sg_asking addObject:trackID];
     [sg_looking addObject:trackID];
     NSUInteger generation = sg_requestGeneration[trackID].unsignedIntegerValue;
+    // Spotify's own timed lyrics are asked for beside the chain when its metadata says it has them. The
+    // chain takes seconds (Musixmatch is asked first and answers on its own time), and the player's
+    // lyrics button stays dim until the first lines are in, so the quicker answer is the one that opens
+    // it; the chain's answer replaces Spotify's when it is timed better.
+    if (SGLyricsSpotifyHas(trackID) == 1) requestFromSpotify(trackID);
     void (^answered)(SGLyricsResult *) = ^(SGLyricsResult *lyrics) {
         if (generation != sg_requestGeneration[trackID].unsignedIntegerValue) return;
         [sg_looking removeObject:trackID];
@@ -391,8 +400,10 @@ void SGKaraokeRequestLyrics(NSString *trackID) {
         }
         [sg_asking removeObject:trackID];
         [sg_requested removeObject:trackID];
-        // Spotify is asked next, so the look goes on; with nothing to ask it with, it is over.
-        if (!requestFromSpotify(trackID)) announce(trackID);
+        // Spotify is asked next, so the look goes on; with nothing to ask it with, it is over. It is not
+        // asked twice when it was asked beside the chain already.
+        if ([sg_spotifyAsked containsObject:trackID]) announce(trackID);
+        else if (!requestFromSpotify(trackID)) announce(trackID);
     };
     if (sg_ownSources || selectedSource) {
         SGLyricsFetch(trackID, answered);
@@ -415,6 +426,7 @@ void SGKaraokeSetProviderForTrack(NSString *trackID, NSString *providerKey) {
     [sg_requested removeObject:trackID];
     [sg_asking removeObject:trackID];
     [sg_looking removeObject:trackID];
+    [sg_spotifyAsked removeObject:trackID];
     [sg_losses removeObjectForKey:trackID];
     SGKaraokeRequestLyrics(trackID);
 }
@@ -604,6 +616,7 @@ static SGKaraokeTrackWatcher *sg_trackWatcher;
     sg_lyrics = [NSMutableDictionary dictionary];
     sg_requested = [NSMutableSet set];
     sg_asking = [NSMutableSet set];
+    sg_spotifyAsked = [NSMutableSet set];
     sg_requestGeneration = [NSMutableDictionary dictionary];
     sg_losses = [NSMutableDictionary dictionary];
     sg_looking = [NSMutableSet set];
