@@ -154,21 +154,17 @@ static BOOL sg_usableUnit(UIView *view);
 // not in, so the add button and the menu that rode up with it are past Spotify's own reach. Asked here
 // directly, the row answers for where it is drawn.
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
-    // Closed, nothing of this overlay is in the way of the player: the add button, the artist name and
-    // the cover answer as they did before the lyrics were ever opened.
-    if (!SGRPlayerLyricsOpen()) return nil;
+    // Only the lines' room is this overlay's. Everything else of the player -- the add button, the artist
+    // name, the cover, the play, next and previous buttons -- is Spotify's and answers for itself, whether
+    // the lyrics are up or away.
+    if (!SGRPlayerLyricsOpen() || !_stage.superview) return nil;
+    CGRect room = [self convertRect:_stage.bounds fromView:_stage];
+    if (!CGRectContainsPoint(room, point)) return nil;
     UIView *hit = [super hitTest:point withEvent:event];
-    // A tap that lands on the lines is theirs, alone or with the controls: it seeks to that line.
-    CGRect lines = _lyrics.superview ? [self convertRect:_lyrics.bounds fromView:_lyrics] : CGRectNull;
-    if (!CGRectIsNull(lines) && CGRectContainsPoint(lines, point)) return hit ?: self;
-    // The cover beside the lines puts the player back when it is tapped.
-    if (hit && hit != self && (hit == _thumb || [hit isDescendantOfView:_thumb])) return hit;
-    // The title row's own controls (the menu, the add button, the artist) answer for themselves.
-    UIView *row = infoUnitView();
-    UIView *inRow = sg_usableUnit(row) ? [row hitTest:[row convertPoint:point fromView:self] withEvent:event] : nil;
-    if (inRow && inRow != row) return inRow;
-    // Alone, the rest is the overlay's own: its pull down puts the player back and a tap wakes the
-    // controls. With the controls up every other touch passes to what is under it.
+    // A tap that lands on the lines is theirs: it seeks to that line.
+    if (hit && hit != self && [hit isDescendantOfView:_stage]) return hit;
+    // The rest of the room is the overlay's own: its pull down puts the player back, and a tap on it
+    // wakes the controls. With the controls up a touch there is passed to what is under it.
     return sg_alone ? self : nil;
 }
 
@@ -525,41 +521,13 @@ static CGFloat thumbRadius(SGRLyricsLayout l, BOOL open) {
 // faded (sg_faded) come back, so nothing Spotify keeps hidden is shown.
 static NSHashTable<UIView *> *sg_faded;
 
-static NSArray<UIView *> *controlViews(void) {
-    UIView *info = infoUnitView(), *floating = sg_floating.viewIfLoaded;
-    NSMutableArray<UIView *> *views = [NSMutableArray array];
-    UIView *stack = SGRFindByIdentifier(sg_host, @"npv.bottomStackView", &kStackKey);
-    if (stack) {
-        for (UIView *view in stack.subviews) {
-            if ([info isDescendantOfView:view] || [floating isDescendantOfView:view]) continue;
-            if (!view.hidden && view.alpha > 0.01) [views addObject:view];
-        }
-        return views;
-    }
-    static NSArray<NSString *> *names;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        names = @[@"DurationElementUnit", @"PlaybackControlsElementsUnit", @"FooterElementsUnit"];
-    });
-    // A unit's view answers to its controller as its next responder, wherever the unit sits in the tree.
-    SGForEachView(sg_host, ^(UIView *view) {
-        UIResponder *owner = view.nextResponder;
-        if (![owner isKindOfClass:UIViewController.class] || ((UIViewController *)owner).viewIfLoaded != view) return;
-        NSString *name = NSStringFromClass(owner.class);
-        for (NSString *unit in names) {
-            if ([name hasSuffix:unit] && !view.hidden && view.alpha > 0.01) [views addObject:view];
-        }
-    });
-    return views;
-}
-
+// The controls are never faded: the lines take the player's top half, and the progress bar, the play,
+// next and previous buttons and the footer stay under them. A faded control is a control the phone has
+// lost, and the lyrics are no reason to lose one. Whatever an earlier pass faded is put back here.
 static void fadeControls(BOOL faded) {
     if (!sg_faded) sg_faded = [NSHashTable weakObjectsHashTable];
     if (faded) {
-        for (UIView *view in controlViews()) {
-            view.alpha = 0;
-            [sg_faded addObject:view];
-        }
+        return;
     } else {
         for (UIView *view in sg_faded) view.alpha = 1;
         [sg_faded removeAllObjects];
@@ -578,7 +546,10 @@ static CGRect aloneStage(UIView *host, SGRLyricsLayout l) {
     CGRect safe = UIEdgeInsetsInsetRect(host.bounds, host.safeAreaInsets);
     CGFloat top = CGRectGetMinY(safe) + kAloneTop;
     if (top > CGRectGetMinY(l.stage)) top = CGRectGetMinY(l.stage);
-    CGFloat bottom = CGRectGetMaxY(safe) - kLyricsBottom - kAloneBottom;
+    // The lines stop above the progress bar, where they stop with the controls up: the play, next and
+    // previous buttons stay below them, drawn and tappable, which is what the phone is for.
+    CGFloat bottom = CGRectGetMaxY(l.stage);
+    if (bottom - top < kLivingHeight / 2) bottom = CGRectGetMaxY(safe) - kLyricsBottom - kAloneBottom;
     // A player too short for that keeps the whole of the safe area's bottom instead, as it did before.
     if (bottom - top < kLivingHeight / 2) bottom = CGRectGetMaxY(safe) - kLyricsBottom;
     // The whole width of the player, not the artwork's: with nothing beside them to clear, the lines run
@@ -746,6 +717,35 @@ static void syncSingControl(SGRPlayerLyricsOverlay *overlay) {
 }
 @end
 
+// What a tap on the player lands on, written to the log: the add button and the artist's name have been
+// reported dead twice, and this says which view took the tap instead of guessing again.
+@interface SGRPlayerTapProbe : UITapGestureRecognizer <UIGestureRecognizerDelegate>
+@end
+
+@implementation SGRPlayerTapProbe
+- (instancetype)init {
+    if (!(self = [super initWithTarget:nil action:nil])) return nil;
+    [self addTarget:self action:@selector(sgr_tapped)];
+    self.delegate = self;
+    self.cancelsTouchesInView = NO;
+    self.delaysTouchesEnded = NO;
+    return self;
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
+    return YES;
+}
+- (void)sgr_tapped {
+    UIView *host = sg_host;
+    if (!host) return;
+    CGPoint point = [self locationInView:host];
+    NSMutableString *chain = [NSMutableString string];
+    for (UIView *v = [host hitTest:point withEvent:nil]; v && chain.length < 420; v = v.superview) {
+        [chain appendFormat:@"%@ < ", NSStringFromClass(object_getClass(v))];
+    }
+    SGLog(@"player tap at %.0f,%.0f: %@", point.x, point.y, chain.length ? chain : @"nothing");
+}
+@end
+
 // The header row, the track row and the small cover go with the controls while the lines are alone, so
 // the lines have the player to themselves; a tap brings them all back. They are kept in the same set the
 // controls are, so each one is restored to the alpha it had and nothing Spotify keeps hidden is shown.
@@ -756,9 +756,9 @@ static void fadeTop(BOOL alone) {
     for (UIView *view in @[row ?: (id)NSNull.null, info ?: (id)NSNull.null]) {
         if (![view isKindOfClass:UIView.class]) continue;
         if (alone) {
-            if (view.alpha > 0.01) [sg_faded addObject:view];
-            view.alpha = 0;
-            view.userInteractionEnabled = NO;
+            // Nothing of the player's is hidden for the lines: the header and the title row stay, so the
+            // artist's name and the add button still answer while the lyrics are up.
+            continue;
         } else if ([sg_faded containsObject:view]) {
             view.alpha = 1;
             view.userInteractionEnabled = YES;
@@ -1214,6 +1214,7 @@ static void replace(void) {
         SGRPlayerWake *wake = [SGRPlayerWake new];
         [host addGestureRecognizer:wake];
         sg_wake = wake;
+        [host addGestureRecognizer:[SGRPlayerTapProbe new]];
         SGLog(@"redesign player: the lyrics have the player's view %.0fx%.0f", host.bounds.size.width, host.bounds.size.height);
     }
     replace();
