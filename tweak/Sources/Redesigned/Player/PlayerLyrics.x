@@ -61,6 +61,10 @@ static BOOL sg_open;
 static BOOL sg_moving;                      // the transition is in flight, so no layout pass may re-place it
 static __weak UIView *sg_host;              // SPTNowPlayingView
 static __weak UIViewController *sg_info, *sg_duration, *sg_floating;
+// Whether the header row and the information unit are on screen. Both go as the lines come up and come
+// back on a tap, so the lines have the player to themselves.
+static BOOL sg_topShown = YES;
+static void setTopShown(BOOL shown, BOOL animated);
 static __weak UIView *sg_titleElement;      // the arranged element view holding the title and the artist
 static __weak UIViewController *sg_player;  // NowPlayingViewController, whose units the controls are
 static BOOL sg_alone;                       // the lines have the player to themselves
@@ -78,7 +82,7 @@ static BOOL sg_usableUnit(UIView *view);
 
 // The thumbnail and the lines, side by side under one view so the lines' own view has no sibling of
 // ours to hide: SGRKaraokeView takes the whole of whatever it is put in and dims what is next to it.
-@interface SGRPlayerLyricsOverlay : UIView
+@interface SGRPlayerLyricsOverlay : UIView <UIGestureRecognizerDelegate>
 @property (nonatomic, readonly) UIView *thumb;       // the cover, at full size, moved by its transform
 @property (nonatomic, readonly) UIImageView *cover;
 @property (nonatomic, readonly) UIView *stage;       // holds the lines' view alone
@@ -106,9 +110,42 @@ static BOOL sg_usableUnit(UIView *view);
     _cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [_thumb addSubview:_cover];
     _stage = [[UIView alloc] initWithFrame:CGRectZero];
+    // A tap with the top hidden brings it back; a fast pull down puts the player back, the way the
+    // player's own swipe does.
+    UITapGestureRecognizer *reveal = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(sgr_revealTop)];
+    reveal.cancelsTouchesInView = NO;
+    reveal.delegate = self;
+    [self addGestureRecognizer:reveal];
+    UIPanGestureRecognizer *pull = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(sgr_pullDown:)];
+    pull.cancelsTouchesInView = NO;
+    pull.delegate = self;
+    [self addGestureRecognizer:pull];
     [self addSubview:_stage];
     [self addSubview:_thumb];
     return self;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
+    return YES;
+}
+
+// The tap only takes the touch while the top is hidden: with it showing, a tap is the lines' own, to seek.
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch {
+    if ([recognizer isKindOfClass:UITapGestureRecognizer.class]) return SGRPlayerLyricsOpen() && !sg_topShown;
+    return SGRPlayerLyricsOpen();
+}
+
+- (void)sgr_revealTop {
+    if (SGRPlayerLyricsOpen()) setTopShown(YES, YES);
+}
+
+- (void)sgr_pullDown:(UIPanGestureRecognizer *)pan {
+    if (!SGRPlayerLyricsOpen() || sg_moving || pan.state != UIGestureRecognizerStateChanged) return;
+    CGPoint velocity = [pan velocityInView:self], moved = [pan translationInView:self];
+    if (moved.y < 60 || velocity.y < 700 || fabs(velocity.x) > 500) return;
+    pan.enabled = NO;
+    pan.enabled = YES;
+    SGRPlayerToggleLyrics();
 }
 
 - (void)sgr_thumbTapped {
@@ -786,6 +823,41 @@ static void noteBlockedOpen(void) {
     });
 }
 
+// The header row's own view: the close button, the context line and ⋯, in the unit Spotify lays out at
+// the top. Found through the controller that owns the view, since the row has no identifier of its own.
+static UIView *headerRowView(void) {
+    UIView *host = sg_host;
+    if (!host) return nil;
+    __block UIView *found = nil;
+    SGForEachView(host, ^(UIView *view) {
+        if (found) return;
+        UIResponder *owner = view.nextResponder;
+        if (![owner isKindOfClass:UIViewController.class]) return;
+        if (![NSStringFromClass(owner.class) containsString:@"HeaderElementsUnit"]) return;
+        UIView *row = ((UIViewController *)owner).viewIfLoaded;
+        if (row && row.superview && row != host) found = row;
+    });
+    return found;
+}
+
+// The header row and the information unit — the cover, the title, the artist and the two buttons beside
+// them — fade together. Nothing is measured from their alpha, so the lines keep the room they had.
+static void setTopShown(BOOL shown, BOOL animated) {
+    UIView *host = sg_host;
+    if (!host || shown == sg_topShown) return;
+    sg_topShown = shown;
+    UIView *row = headerRowView(), *info = infoUnitView();
+    void (^apply)(void) = ^{
+        row.alpha = shown ? 1 : 0;
+        info.alpha = shown ? 1 : 0;
+        row.userInteractionEnabled = shown;
+        info.userInteractionEnabled = shown;
+    };
+    if (animated) SGRAnimate(SGRMotionFade, apply, nil);
+    else apply();
+    SGLog(@"redesign player: the player's top %@", shown ? @"back" : @"away");
+}
+
 static void setOpen(BOOL open, BOOL animated) {
     UIView *host = sg_host;
     if (open == sg_open) return;
@@ -823,6 +895,8 @@ static void setOpen(BOOL open, BOOL animated) {
     if (!open) setAlone(NO, NO);
     sg_open = open;
     SGRPlayerLyricsChanged();
+    // The player's top belongs to the lines while they are up, and comes back as they go down.
+    setTopShown(!open, animated);
 
     SGRPlayerLyricsOverlay *overlay = overlayIn(host);
     place(overlay, host, l);
