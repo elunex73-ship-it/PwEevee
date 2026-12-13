@@ -44,8 +44,6 @@ static const CGFloat kTitleFade = 20;          // over how much of its end a tit
 static const CGFloat kThumbTop = 8;            // below the top of the artwork band
 static const CGFloat kLyricsTop = 20;          // between the title row and the first line
 static const CGFloat kLyricsBottom = 8;        // above the progress bar
-static const CGFloat kAloneTop = 140;          // above the first line while the lines are alone: the header's room, kept so they sit near the middle
-static const CGFloat kAloneBottom = 56;        // below the last line's room while they are alone, clear of the bottom edge
 static const CGFloat kAloneMargin = 12;        // the room at each side of the lines while they are alone, close to the edges
 // The lines are a surface arriving, not something moving: they come up from just under full size as the
 // room for them opens, and go at once when it closes. An exit the eye waits through reads as a stall.
@@ -415,25 +413,16 @@ BOOL SGRPlayerLyricsOpen(void) {
     return sg_open;
 }
 
-// The lines stop where the controls start. The stage only reaches past them where they are away, faded with
-// the lines alone, and a player that could not be measured keeps the stage at the height it last had, which is
-// the height the controls gave up while they were gone. A mask on the stage rather than a shorter frame, so
-// nothing re-anchors the sung line.
+// The lines stop where the controls start, whether they are alone or not, and a player that could not be
+// measured keeps the stage at the height it last had. The lines' room stops above the progress bar, so a tap
+// on the play, next or previous buttons is theirs to answer. A mask on the stage rather than a shorter
+// frame, so nothing re-anchors the sung line.
 static const CGFloat kLinesFade = 40;
 
 static void clipStageAboveControls(SGRPlayerLyricsOverlay *overlay) {
     UIView *info = infoUnitView();
     UIView *stage = overlay.stage, *bar = info ? durationUnitView(info) : nil;
     CGFloat height = overlay.stage.bounds.size.height;
-    // While the lines are alone the controls are faded and the stage runs down to the bottom of the
-    // safe area. A mask measured against the progress bar then hides the very lines the alone stage
-    // made room for: it was applied before fadeControls, with the bar still visible, and stayed after
-    // the fade. That made the lyrics vanish at the 4 s rest and again on any scroll, which fades the
-    // controls the same way (PlayerLyrics.x, setAlone).
-    if (sg_alone) {
-        stage.layer.mask = nil;
-        return;
-    }
     CGFloat room = height;
     if (sg_usableUnit(bar) && bar.alpha > 0.01) {
         room = CGRectGetMinY([bar convertRect:bar.bounds toView:stage]) - kLyricsBottom;
@@ -521,74 +510,22 @@ static CGFloat thumbRadius(SGRLyricsLayout l, BOOL open) {
 // faded (sg_faded) come back, so nothing Spotify keeps hidden is shown.
 static NSHashTable<UIView *> *sg_faded;
 
-// The controls under the lines: every view of Spotify's bottom stack but the title row and the chips
-// (gone while the lines are up), which is the progress bar, the buttons, the footer and a volume row where
-// the phone has one. Each fades by its alpha and the stack is left alone, since the title row is in it too.
-// A tap on the lines brings them all back (SGRPlayerWake).
-static NSArray<UIView *> *controlViews(void) {
-    UIView *info = infoUnitView(), *floating = sg_floating.viewIfLoaded;
-    NSMutableArray<UIView *> *views = [NSMutableArray array];
-    UIView *stack = SGRFindByIdentifier(sg_host, @"npv.bottomStackView", &kStackKey);
-    if (stack) {
-        for (UIView *view in stack.subviews) {
-            if ([info isDescendantOfView:view] || [floating isDescendantOfView:view]) continue;
-            if (!view.hidden && view.alpha > 0.01) [views addObject:view];
-        }
-        return views;
-    }
-    static NSArray<NSString *> *names;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        names = @[@"DurationElementUnit", @"PlaybackControlsElementsUnit", @"FooterElementsUnit"];
-    });
-    SGForEachView(sg_host, ^(UIView *view) {
-        UIResponder *owner = view.nextResponder;
-        if (![owner isKindOfClass:UIViewController.class] || ((UIViewController *)owner).viewIfLoaded != view) return;
-        NSString *name = NSStringFromClass(owner.class);
-        for (NSString *unit in names) {
-            if ([name hasSuffix:unit] && !view.hidden && view.alpha > 0.01) [views addObject:view];
-        }
-    });
-    return views;
-}
-
+// The controls under the lines are never faded any more: the play, next and previous buttons, the progress
+// bar and the footer answer for themselves the whole time the lines are up. A control that is faded is a
+// button the phone cannot press, and the song under the lyrics needs its buttons more than the lines need
+// the room. Whatever an earlier pass faded gets its alpha and its touches back here.
 static void fadeControls(BOOL faded) {
-    if (!sg_faded) sg_faded = [NSHashTable weakObjectsHashTable];
-    if (faded) {
-        for (UIView *view in controlViews()) {
-            view.alpha = 0;
-            view.userInteractionEnabled = NO;
-            [sg_faded addObject:view];
-        }
-    } else {
-        for (UIView *view in sg_faded) {
-            view.alpha = 1;
-            view.userInteractionEnabled = YES;
-        }
-        [sg_faded removeAllObjects];
+    (void)faded;
+    if (!sg_faded) return;
+    for (UIView *view in sg_faded.allObjects) {
+        view.alpha = 1;
+        view.userInteractionEnabled = YES;
     }
+    [sg_faded removeAllObjects];
 }
 
 BOOL SGRLyricsFadedView(UIView *view) {
     return view && sg_faded && [sg_faded containsObject:view];
-}
-
-// Where the lines go on their own: the header row, the track row and the cover have faded, so the lines
-// start where the header was and stop short of the bottom edge, over the controls that faded. The room
-// they gain at the top is what puts the sung line higher up the screen; the room kept at the bottom
-// stops the lines that follow it from being cut off by the screen's edge.
-static CGRect aloneStage(UIView *host, SGRLyricsLayout l) {
-    CGRect safe = UIEdgeInsetsInsetRect(host.bounds, host.safeAreaInsets);
-    CGFloat top = CGRectGetMinY(safe) + kAloneTop;
-    if (top > CGRectGetMinY(l.stage)) top = CGRectGetMinY(l.stage);
-    // The controls under the lines are faded while they are alone, so the lines run down into their room
-    // and stop short of the bottom edge; a tap brings the controls back and the stage with them.
-    CGFloat bottom = CGRectGetMaxY(safe) - kLyricsBottom - kAloneBottom;
-    // A player too short for that keeps the whole of the safe area's bottom instead, as it did before.
-    if (bottom - top < kLivingHeight / 2) bottom = CGRectGetMaxY(safe) - kLyricsBottom;
-    // The whole width of the player, not the artwork's: with nothing beside them to clear, the lines run
-    // to the screen's edges.
-    return CGRectMake(CGRectGetMinX(host.bounds), top, host.bounds.size.width, bottom - top);
 }
 
 // The lines' tap seeks. Back on a turn of the run loop later: the tap that brought the controls back is
@@ -885,7 +822,6 @@ static void setAlone(BOOL alone, BOOL animated) {
     if (alone) {
         [sg_rest invalidate];
         sg_rest = nil;
-        l.stage = aloneStage(host, l);
     }
     SGRPlayerLyricsOverlay *overlay = objc_getAssociatedObject(host, &kOverlayKey);
     // Layout and opacity have their own timing; Reduce Motion dissolves the layout in place.
@@ -1224,8 +1160,9 @@ static void replace(void) {
         setAlone(YES, NO);
     }
     if (sg_alone) {
-        l.stage = aloneStage(host, l);
-        fadeControls(YES);
+        // The title row and the header go again on every pass: Spotify draws its title row back on a
+        // track of its own, and a row left half drawn under the lines is a row the phone cannot press.
+        fadeTop(YES);
     }
     place(overlay, host, l);
     overlay.thumb.transform = thumbTransform(l);
