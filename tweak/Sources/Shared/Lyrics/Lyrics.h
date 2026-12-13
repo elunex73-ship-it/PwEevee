@@ -82,6 +82,9 @@ void SGKaraokeKeepLines(NSString *trackID, NSArray<SGKaraokeLine *> *lines);
 // Posted on the main queue when a track's lines are kept, with the track's id as the object.
 extern NSNotificationName const SGKaraokeLinesDidChangeNotification;
 void SGKaraokeRequestLyrics(NSString *trackID);
+// Asks the sources again from the first one, for a look that ended with nothing; a look still out is
+// left alone. The player's lyrics button calls it when it is tapped and the lines are not there yet.
+void SGKaraokeRetryLyrics(NSString *trackID);
 // Replaces this track's source choice and refreshes its lyrics immediately; nil restores Automatic.
 void SGKaraokeSetProviderForTrack(NSString *trackID, NSString *providerKey);
 // YES while this track's own timed lyrics are still being looked up (KaraokeSource.x).
