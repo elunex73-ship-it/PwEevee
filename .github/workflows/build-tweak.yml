@@ -51,10 +51,10 @@ jobs:
           echo "iPhoneOS SDK $(xcrun --sdk iphoneos --show-sdk-version)"
           gmake -C tweak -j"$(sysctl -n hw.ncpu)"
           mkdir -p dist
-          if [ -f .theos/obj/spotifyglass.dylib ]; then
-            cp .theos/obj/spotifyglass.dylib dist/spotifyglass.dylib
+          if [ -f tweak/.theos/obj/spotifyglass.dylib ]; then
+            cp tweak/.theos/obj/spotifyglass.dylib dist/spotifyglass.dylib
           else
-            find .theos -name spotifyglass.dylib -exec cp {} dist/spotifyglass.dylib \;
+            find tweak/.theos -name spotifyglass.dylib -exec cp {} dist/spotifyglass.dylib \;
           fi
           test -f dist/spotifyglass.dylib
           ls -l dist/spotifyglass.dylib
