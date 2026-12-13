@@ -215,7 +215,10 @@ static NSArray<NSString *> *fromLegacyKeys(void) {
 // timing ahead of line timing, and the two Chinese catalogs last, asked only once the rest have missed.
 // Spicy Lyrics passes straight on without its key.
 static NSArray<NSString *> *defaultOrder(void) {
-    return @[SGImportedLRCKey, SGSpicyLyricsKey, @"binilyrics", @"musixmatch", @"unison", @"netease", @"lrclib", @"qqmusic", @"kugou"];
+    // Musixmatch and LRCLIB first: they have the most tracks of the sources that answer without an
+    // account, and the ones that want a key or sit behind a challenge come last, where they cost a
+    // track nothing but time when the first two have answers.
+    return @[SGImportedLRCKey, @"musixmatch", @"lrclib", @"netease", @"kugou", @"qqmusic", @"unison", @"binilyrics", SGSpicyLyricsKey];
 }
 
 NSArray<NSString *> *SGLyricsOrder(void) {

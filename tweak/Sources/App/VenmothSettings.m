@@ -17,10 +17,15 @@ UIViewController *SGVenmothSettingsPage(void) {
         @"PwEevee's lyrics keep their lines while EeveeSpotify answers Spotify's own page",
         SGKeyVenmothWordLyrics);
     words.symbol = @"quote.bubble.fill";
+    SGModRow *ownLyrics = SGSwitchRow(@"Lyrics from PwEevee's sources",
+        @"EeveeSpotify's lyrics stand down, so Musixmatch and the rest answer Spotify's lyrics page too",
+        SGKeyVenmothOwnLyrics);
+    ownLyrics.symbol = @"music.note.list";
+    ownLyrics.changed = ^(BOOL on) { SGVenmothSettleLyricsSource(); };
     return [[SGModPage alloc]
         initWithTitle:@"venmoth's tweak settings"
-                intro:@"The changes in this build, on top of PwEevee and EeveeSpotify. All three are on as the build ships."
-             sections:@[SGNotedSection(@"This build", @[launch, footer, words],
+                intro:@"The changes in this build, on top of PwEevee and EeveeSpotify. All are on as the build ships."
+             sections:@[SGNotedSection(@"This build", @[launch, footer, words, ownLyrics],
                           @"The loading screen applies the next time Spotify starts. The footer and the lyrics apply after you restart Spotify.")]
                footer:nil];
 }
