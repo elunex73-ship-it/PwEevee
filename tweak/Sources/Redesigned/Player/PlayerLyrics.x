@@ -43,6 +43,8 @@ static const CGFloat kTitleFade = 20;          // over how much of its end a tit
 static const CGFloat kThumbTop = 8;            // below the top of the artwork band
 static const CGFloat kLyricsTop = 20;          // between the title row and the first line
 static const CGFloat kLyricsBottom = 8;        // above the progress bar
+static const CGFloat kAloneTop = 28;           // above the first line while the lines are alone, where the header was
+static const CGFloat kAloneBottom = 56;        // below the last line's room while they are alone, clear of the bottom edge
 // The lines are a surface arriving, not something moving: they come up from just under full size as the
 // room for them opens, and go at once when it closes. An exit the eye waits through reads as a stall.
 static const CGFloat kLyricsEnterScale = 0.96;
@@ -553,12 +555,18 @@ BOOL SGRLyricsFadedView(UIView *view) {
     return view && sg_faded && [sg_faded containsObject:view];
 }
 
-// Where the lines go on their own: from where they start under the title row down to the bottom of the
-// safe area, over the controls that faded.
+// Where the lines go on their own: the header row, the track row and the cover have faded, so the lines
+// start where the header was and stop short of the bottom edge, over the controls that faded. The room
+// they gain at the top is what puts the sung line higher up the screen; the room kept at the bottom
+// stops the lines that follow it from being cut off by the screen's edge.
 static CGRect aloneStage(UIView *host, SGRLyricsLayout l) {
     CGRect safe = UIEdgeInsetsInsetRect(host.bounds, host.safeAreaInsets);
-    return CGRectMake(CGRectGetMinX(l.stage), CGRectGetMinY(l.stage), l.stage.size.width,
-                      CGRectGetMaxY(safe) - kLyricsBottom - CGRectGetMinY(l.stage));
+    CGFloat top = CGRectGetMinY(safe) + kAloneTop;
+    if (top > CGRectGetMinY(l.stage)) top = CGRectGetMinY(l.stage);
+    CGFloat bottom = CGRectGetMaxY(safe) - kLyricsBottom - kAloneBottom;
+    // A player too short for that keeps the whole of the safe area's bottom instead, as it did before.
+    if (bottom - top < kLivingHeight / 2) bottom = CGRectGetMaxY(safe) - kLyricsBottom;
+    return CGRectMake(CGRectGetMinX(l.stage), top, l.stage.size.width, bottom - top);
 }
 
 // The lines' tap seeks, so it is off while they are alone. Back on a turn of the run loop later: the tap
@@ -749,6 +757,28 @@ static void fadeTop(BOOL alone) {
     }
 }
 
+#pragma mark - the status bar
+
+// The lines on their own take the whole player, so the clock and the battery go with the rest of its top:
+// the page the player is drawn in is asked, whichever page that is, and the whole bar goes with them.
+static BOOL linesAlone(void) {
+    return sg_open && sg_alone && sg_host.window != nil;
+}
+
+static void refreshStatusBar(void) {
+    UIViewController *page = sg_player;
+    if (!page) page = sg_host.window.rootViewController;
+    while (page.presentedViewController) page = page.presentedViewController;
+    [page setNeedsStatusBarAppearanceUpdate];
+}
+
+%hook UIViewController
+- (BOOL)prefersStatusBarHidden {
+    if (linesAlone()) return YES;
+    return %orig;
+}
+%end
+
 static void setAlone(BOOL alone, BOOL animated) {
     UIView *host = sg_host;
     if (alone == sg_alone || !host || (alone && !sg_open)) return;
@@ -757,6 +787,7 @@ static void setAlone(BOOL alone, BOOL animated) {
     // lines' tap are given back even when the player can no longer be measured.
     if (alone && !l.ok) return;
     sg_alone = alone;
+    refreshStatusBar();
     if (alone) {
         [sg_rest invalidate];
         sg_rest = nil;
