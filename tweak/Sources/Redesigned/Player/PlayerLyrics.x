@@ -61,10 +61,6 @@ static BOOL sg_open;
 static BOOL sg_moving;                      // the transition is in flight, so no layout pass may re-place it
 static __weak UIView *sg_host;              // SPTNowPlayingView
 static __weak UIViewController *sg_info, *sg_duration, *sg_floating;
-// Whether the header row and the information unit are on screen. Both go as the lines come up and come
-// back on a tap, so the lines have the player to themselves.
-static BOOL sg_topShown = YES;
-static void setTopShown(BOOL shown, BOOL animated);
 static __weak UIView *sg_titleElement;      // the arranged element view holding the title and the artist
 static __weak UIViewController *sg_player;  // NowPlayingViewController, whose units the controls are
 static BOOL sg_alone;                       // the lines have the player to themselves
@@ -110,12 +106,7 @@ static BOOL sg_usableUnit(UIView *view);
     _cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [_thumb addSubview:_cover];
     _stage = [[UIView alloc] initWithFrame:CGRectZero];
-    // A tap with the top hidden brings it back; a fast pull down puts the player back, the way the
-    // player's own swipe does.
-    UITapGestureRecognizer *reveal = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(sgr_revealTop)];
-    reveal.cancelsTouchesInView = NO;
-    reveal.delegate = self;
-    [self addGestureRecognizer:reveal];
+    // A fast pull down puts the player back, the way the player's own swipe does.
     UIPanGestureRecognizer *pull = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(sgr_pullDown:)];
     pull.cancelsTouchesInView = NO;
     pull.delegate = self;
@@ -129,14 +120,8 @@ static BOOL sg_usableUnit(UIView *view);
     return YES;
 }
 
-// The tap only takes the touch while the top is hidden: with it showing, a tap is the lines' own, to seek.
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch {
-    if ([recognizer isKindOfClass:UITapGestureRecognizer.class]) return SGRPlayerLyricsOpen() && !sg_topShown;
     return SGRPlayerLyricsOpen();
-}
-
-- (void)sgr_revealTop {
-    if (SGRPlayerLyricsOpen()) setTopShown(YES, YES);
 }
 
 - (void)sgr_pullDown:(UIPanGestureRecognizer *)pan {
@@ -589,6 +574,7 @@ static void letLinesSeek(SGRPlayerLyricsOverlay *overlay, BOOL seek) {
 }
 
 static void setAlone(BOOL alone, BOOL animated);
+static UIView *headerRowView(void);
 
 // A sheet, a menu or an alert over the player: the top controller on screen is not one the player is drawn
 // in. The queue, devices and ⋯ sheets can be presented from the player's topmost parent rather than the
@@ -735,6 +721,33 @@ static void syncSingControl(SGRPlayerLyricsOverlay *overlay) {
 }
 @end
 
+// The header row, the track row and the small cover go with the controls while the lines are alone, so
+// the lines have the player to themselves; a tap brings them all back. They are kept in the same set the
+// controls are, so each one is restored to the alpha it had and nothing Spotify keeps hidden is shown.
+static void fadeTop(BOOL alone) {
+    UIView *row = headerRowView(), *info = infoUnitView();
+    SGRPlayerLyricsOverlay *overlay = objc_getAssociatedObject(sg_host, &kOverlayKey);
+    if (!sg_faded) sg_faded = [NSHashTable weakObjectsHashTable];
+    for (UIView *view in @[row ?: (id)NSNull.null, info ?: (id)NSNull.null]) {
+        if (![view isKindOfClass:UIView.class]) continue;
+        if (alone) {
+            if (view.alpha > 0.01) [sg_faded addObject:view];
+            view.alpha = 0;
+            view.userInteractionEnabled = NO;
+        } else if ([sg_faded containsObject:view]) {
+            view.alpha = 1;
+            view.userInteractionEnabled = YES;
+            [sg_faded removeObject:view];
+        }
+    }
+    // The small cover beside the title is the information unit's, so it goes with it; an animated
+    // artwork already hides it, and coming back leaves it to the open's own fade.
+    if (overlay && alone) {
+        overlay.thumb.alpha = 0;
+        overlay.thumb.userInteractionEnabled = NO;
+    }
+}
+
 static void setAlone(BOOL alone, BOOL animated) {
     UIView *host = sg_host;
     if (alone == sg_alone || !host || (alone && !sg_open)) return;
@@ -761,6 +774,7 @@ static void setAlone(BOOL alone, BOOL animated) {
     void (^fade)(void) = ^{
         if (overlay.superview) overlay.lyrics.extrasHidden = alone;
         fadeControls(alone);
+        fadeTop(alone);
         // After the bar's alpha too, not before it: the mask covers the lines' room above the progress
         // bar, and when the lines are alone there is nothing left to clip them above (clipStageAboveControls).
         if (overlay.superview) clipStageAboveControls(overlay);
@@ -835,27 +849,10 @@ static UIView *headerRowView(void) {
         if (![owner isKindOfClass:UIViewController.class]) return;
         if (![NSStringFromClass(owner.class) containsString:@"HeaderElementsUnit"]) return;
         UIView *row = ((UIViewController *)owner).viewIfLoaded;
-        if (row && row.superview && row != host) found = row;
+        // The row Spotify is drawing: not the DJ's unit, and not one whose view is still empty.
+        if (row && row.superview && row != host && !row.hidden && row.bounds.size.height >= 1) found = row;
     });
     return found;
-}
-
-// The header row and the information unit — the cover, the title, the artist and the two buttons beside
-// them — fade together. Nothing is measured from their alpha, so the lines keep the room they had.
-static void setTopShown(BOOL shown, BOOL animated) {
-    UIView *host = sg_host;
-    if (!host || shown == sg_topShown) return;
-    sg_topShown = shown;
-    UIView *row = headerRowView(), *info = infoUnitView();
-    void (^apply)(void) = ^{
-        row.alpha = shown ? 1 : 0;
-        info.alpha = shown ? 1 : 0;
-        row.userInteractionEnabled = shown;
-        info.userInteractionEnabled = shown;
-    };
-    if (animated) SGRAnimate(SGRMotionFade, apply, nil);
-    else apply();
-    SGLog(@"redesign player: the player's top %@", shown ? @"back" : @"away");
 }
 
 static void setOpen(BOOL open, BOOL animated) {
@@ -895,8 +892,6 @@ static void setOpen(BOOL open, BOOL animated) {
     if (!open) setAlone(NO, NO);
     sg_open = open;
     SGRPlayerLyricsChanged();
-    // The player's top belongs to the lines while they are up, and comes back as they go down.
-    setTopShown(!open, animated);
 
     SGRPlayerLyricsOverlay *overlay = overlayIn(host);
     place(overlay, host, l);
@@ -941,7 +936,12 @@ static void setOpen(BOOL open, BOOL animated) {
     };
     void (^settled)(BOOL) = ^(BOOL finished) {
         sg_moving = NO;
-        if (sg_open) return;   // opened again while it was going away
+        if (sg_open) {
+            // The lines take the player at once: the header, the track row, the small cover and the
+            // controls go as the lines land, and a tap brings them back.
+            setAlone(YES, YES);
+            return;
+        }
         SGRSingControlRemoveForPage(overlay.stage);
         SGRPlayerSetLyricsCoverHidden(NO);
         [overlay removeFromSuperview];
