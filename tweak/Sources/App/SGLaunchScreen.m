@@ -339,7 +339,7 @@ static void attemptLaunchScreen(NSInteger tries) {
 }
 
 __attribute__((constructor)) static void sg_launchScreenEntry(void) {
-    // "venmoth's tweak settings › Custom loading screen": off, Spotify's own launch image stays.
+    // "ven's setting › Custom loading screen": off, Spotify's own launch image stays.
     if (!SGEnabled(SGKeyVenmothLaunchScreen)) return;
     dispatch_async(dispatch_get_main_queue(), ^{
         attemptLaunchScreen(25);

@@ -114,7 +114,7 @@ UIViewController *SGModSettingsPage(void) {
     if (notices.count) [sections addObject:SGSection(nil, notices)];
 
     // This build's own changes, together on one page of their own.
-    SGModRow *venmoth = pageRow(@"venmoth's tweak settings", @"wand.and.stars", ^UIViewController *{ return SGVenmothSettingsPage(); });
+    SGModRow *venmoth = pageRow(@"ven's setting", @"crown.fill", ^UIViewController *{ return SGVenmothSettingsPage(); });
     venmoth.value = ^NSString *{ return @"This build's changes"; };
     [sections addObject:SGSection(nil, @[venmoth])];
 

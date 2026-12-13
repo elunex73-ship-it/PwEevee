@@ -23,7 +23,7 @@ UIViewController *SGVenmothSettingsPage(void) {
     ownLyrics.symbol = @"music.note.list";
     ownLyrics.changed = ^(BOOL on) { SGVenmothSettleLyricsSource(); };
     return [[SGModPage alloc]
-        initWithTitle:@"venmoth's tweak settings"
+        initWithTitle:@"ven's setting"
                 intro:@"The changes in this build, on top of PwEevee and EeveeSpotify. All are on as the build ships."
              sections:@[SGNotedSection(@"This build", @[launch, footer, words, ownLyrics],
                           @"The loading screen applies the next time Spotify starts. The footer and the lyrics apply after you restart Spotify.")]
