@@ -8,8 +8,6 @@
 #define SGKeyVenmothWordLyrics @"spotifyglass.venmoth.wordLyrics"
 // PwEevee's own sources answer Spotify's lyrics page, and EeveeSpotify's own lyrics stand down.
 #define SGKeyVenmothOwnLyrics @"spotifyglass.venmoth.ownLyrics"
-// The launch screen's disc and bar in the Miku icon's teal. Off as the build ships.
-#define SGKeyVenmothMikuSplash @"spotifyglass.venmoth.mikuSplash"
 
 // Shared/Venmoth/VenmothLyrics.m, once at launch: EeveeSpotify's lyrics go off while the switch is on,
 // and come back as they were when it is turned off. Takes effect at Spotify's next start.

@@ -6,7 +6,7 @@
 #import <math.h>
 #import "Core/SGCore.h"
 #import "Shared/Venmoth/Venmoth.h"
-#import "About/About.h"
+#import "SGLaunchMarkImage.h"
 
 static const NSTimeInterval kLeast = 0.8;    // the bar is on screen at least this long, however fast the app is
 static const NSTimeInterval kSettle = 0.2;   // the app's screen must stay up this long before the bar crosses
@@ -43,34 +43,29 @@ static NSInteger visibleChildren(UIView *view) {
     return count;
 }
 
-// The disc and the bar: the teal of the Miku icon while "Miku style loading screen" is on, else the
-// colour of the icon the app has on the Home Screen (AppIcon.m reads it from the icon catalog), else
-// Spotify's green. The switch is off as the build ships.
-static UIColor *splashTint(void) {
-    if (SGEnabled(SGKeyVenmothMikuSplash)) return [UIColor colorWithRed:0.224 green:0.769 blue:0.710 alpha:1];   // #39C4B5
-    return SGAppIconTintColor();
+static UIColor *litGreen(void) { return [UIColor colorWithRed:0.118 green:0.843 blue:0.376 alpha:1]; }      // #1ED760
+static UIColor *dimGreen(void) { return [UIColor colorWithRed:0.051 green:0.216 blue:0.125 alpha:1]; }       // a dark #1ED760
+
+// Spotify's own mark, drawn by the logo's path into SGLaunchMarkImage.h: the green disc and the three
+// black arcs. The hand-struck arcs below are only the fallback for a build that lost the picture.
+static UIImage *markImage(void) {
+    static UIImage *image;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSData *data = [[NSData alloc] initWithBase64EncodedString:kSGLaunchMarkPNG options:0];
+        image = data ? [UIImage imageWithData:data] : nil;
+    });
+    return image;
 }
 
-static UIColor *litGreen(void) {
-    UIColor *tint = splashTint();
-    return tint ?: [UIColor colorWithRed:0.118 green:0.843 blue:0.376 alpha:1];      // #1ED760
-}
-
-static UIColor *dimGreen(void) {
-    CGFloat red = 0.051, green = 0.216, blue = 0.125, alpha = 1;                    // a dark #1ED760
-    UIColor *tint = splashTint();
-    if (tint && [tint getRed:&red green:&green blue:&blue alpha:&alpha]) {
-        red *= 0.28;
-        green *= 0.28;
-        blue *= 0.28;
-    }
-    return [UIColor colorWithRed:red green:green blue:blue alpha:1];
-}
-
-// The mark: a green disc with Spotify's three arcs on it, the long one on top.
 static void drawMark(CGContextRef ctx, CGRect rect) {
     CGFloat side = MIN(rect.size.width, rect.size.height);
     CGRect circle = CGRectMake(CGRectGetMidX(rect) - side / 2, CGRectGetMidY(rect) - side / 2, side, side);
+    UIImage *image = markImage();
+    if (image) {
+        [image drawInRect:circle];
+        return;
+    }
     CGContextSetFillColorWithColor(ctx, litGreen().CGColor);
     CGContextFillEllipseInRect(ctx, circle);
     CGContextSetStrokeColorWithColor(ctx, UIColor.blackColor.CGColor);

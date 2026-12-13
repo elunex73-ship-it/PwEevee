@@ -25,7 +25,6 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *catalogEntries(void) {
                 @"file": file,
                 @"title": [item[@"title"] isKindOfClass:NSString.class] ? item[@"title"] : file,
                 @"category": [item[@"category"] isKindOfClass:NSString.class] ? item[@"category"] : @"Icons",
-                @"tint": [item[@"tint"] isKindOfClass:NSString.class] ? item[@"tint"] : @"",
             }];
         }
         if (!list.count) {
@@ -149,28 +148,6 @@ static NSString *currentFile(void) {
 }
 
 // The custom row's name: the picture in it is the Miku one this build ships.
-
-// "#RRGGBB" as a colour, nil for anything else.
-static UIColor *tintFromHex(NSString *hex) {
-    if (![hex isKindOfClass:NSString.class]) return nil;
-    NSString *text = [hex stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"# "]];
-    unsigned value = 0;
-    if (text.length != 6 || ![[NSScanner scannerWithString:text] scanHexInt:&value]) return nil;
-    return [UIColor colorWithRed:((value >> 16) & 0xFF) / 255.0 green:((value >> 8) & 0xFF) / 255.0
-                            blue:(value & 0xFF) / 255.0 alpha:1];
-}
-
-// The colour the icon the app wears is styled in: the catalog's tint for it, nil for the icons that
-// carry none, which keep Spotify's green. The launch screen takes its disc and its bar from this, so
-// an icon with a colour of its own shows it before the app is up. Main queue.
-UIColor *SGAppIconTintColor(void) {
-    NSString *file = currentFile();
-    // This build ships the Miku picture as its custom icon, so that choice carries the icon's teal.
-    if ([file isEqualToString:kCustomFile]) return [UIColor colorWithRed:0.224 green:0.769 blue:0.710 alpha:1];   // #39C4B5
-    for (NSDictionary<NSString *, NSString *> *entry in catalogEntries())
-        if ([[entry[@"file"] lowercaseString] isEqualToString:file.lowercaseString]) return tintFromHex(entry[@"tint"]);
-    return nil;
-}
 
 static NSString *titleOf(NSString *file) {
     if ([file isEqualToString:kCustomFile]) return @"Miku";

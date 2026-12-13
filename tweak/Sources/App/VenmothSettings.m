@@ -9,10 +9,6 @@ UIViewController *SGVenmothSettingsPage(void) {
     SGModRow *launch = SGSwitchRow(@"Custom loading screen",
         @"The \"Launching Spotify\" screen, with the bar that follows the app's start", SGKeyVenmothLaunchScreen);
     launch.symbol = @"sparkles.tv";
-    // Off as the build ships: the screen stays Spotify green until this is turned on.
-    SGModRow *miku = SGOptionRow(@"Miku style loading screen",
-        @"The disc and the bar in the Miku icon's teal, without the face", SGKeyVenmothMikuSplash);
-    miku.symbol = @"paintpalette";
     SGModRow *footer = SGSwitchRow(@"Centered footer buttons",
         @"Lyrics, Connect and queue spread evenly, with EeveeSpotify's wide lyrics pill put away",
         SGKeyVenmothCenterFooter);
@@ -29,7 +25,7 @@ UIViewController *SGVenmothSettingsPage(void) {
     return [[SGModPage alloc]
         initWithTitle:@"venmoth's tweak settings"
                 intro:@"The changes in this build, on top of PwEevee and EeveeSpotify. All are on as the build ships."
-             sections:@[SGNotedSection(@"This build", @[launch, miku, footer, words, ownLyrics],
+             sections:@[SGNotedSection(@"This build", @[launch, footer, words, ownLyrics],
                           @"The loading screen applies the next time Spotify starts. The footer and the lyrics apply after you restart Spotify.")]
                footer:nil];
 }
