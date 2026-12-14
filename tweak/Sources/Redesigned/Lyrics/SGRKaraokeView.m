@@ -1556,7 +1556,13 @@ static BOOL lyricsAreForeign(NSArray<SGKaraokeLine *> *lines, NSString *language
     _hasSpoken = _hasTranslation = _untranslated = NO;
     if (_track) SGLyricsSyncSavedTranslation(_track, SGLyricsTranslationTarget(), _lines);
     _foreign = lyricsAreForeign(_lines, SGLyricsTranslationTarget());
-    _plain = SGKaraokeLinesTiming(_lines) == SGKaraokeTimingNone;
+    SGKaraokeTiming timing = SGKaraokeLinesTiming(_lines);
+    _plain = timing == SGKaraokeTimingNone;
+    // The karaoke view is the only page the redesign draws the lines on: the player's own overlay and
+    // the fullscreen Lyrics page both put this view up. "word" is the highlight; "line" lights whole
+    // lines; "none" means no source had any timing, so the lines read as plain text.
+    SGLog(@"karaoke: SGRKaraokeView draws %lu lines, %@ timing", (unsigned long)count,
+          timing == SGKaraokeTimingWords ? @"word" : timing == SGKaraokeTimingLine ? @"line" : @"none");
     NSInteger sungTo = 0;   // the top of the song counts as where the singing before the first line ends
     for (NSUInteger i = 0; i < count; i++) {
         SGKaraokeLine *line = _lines[i];
