@@ -2089,6 +2089,13 @@ static BOOL lyricsAreForeign(NSArray<SGKaraokeLine *> *lines, NSString *language
     }
 }
 
+// "ven's setting › Lyrics timing": the milliseconds the lines are moved against the voice. Every
+// phone, and every pair of headphones, plays the sound a little after the position it reports, and
+// this is the one offset that makes the sweep land on the word being heard.
+static double lyricsOffsetMs(void) {
+    return (double)SGInt(SGKeyVenmothLyricsOffset, 0);
+}
+
 // The player's position run on by the frame times the display will show and eased toward each new
 // reading, so the sweep follows neither the callback's jitter nor the small jumps of the core's
 // corrections. A seek or a new track is too far off to ease and is taken at once.
@@ -2110,7 +2117,7 @@ static BOOL lyricsAreForeign(NSArray<SGKaraokeLine *> *lines, NSString *language
     _clock = raw < 0 || fabs(error) > kClockSnapMs ? reported : predicted + error * kClockPull;
     _reported = raw;
     _clockTime = shown;
-    return _clock;
+    return _clock - lyricsOffsetMs();
 }
 
 - (void)tick {
