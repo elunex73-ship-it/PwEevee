@@ -1,5 +1,6 @@
-// This build's own changes, in one page: the launch screen, the footer's three glyphs, and PwEevee's
-// lyrics running beside EeveeSpotify's. Every switch is read when Spotify starts, so the page says so.
+// This build's own changes, in one page: the launch screen, the footer's three glyphs, the karaoke word
+// highlight, and PwEevee's lyrics running beside EeveeSpotify's. All but the highlight are read when
+// Spotify starts, so the page says so.
 #import "Core/SGCore.h"
 #import "Settings/SGModPage.h"
 #import "Shared/Venmoth/Venmoth.h"
@@ -13,6 +14,10 @@ UIViewController *SGVenmothSettingsPage(void) {
         @"Lyrics, Connect and queue spread evenly, with EeveeSpotify's wide lyrics pill put away",
         SGKeyVenmothCenterFooter);
     footer.symbol = @"rectangle.split.3x1";
+    SGModRow *highlight = SGSwitchRow(@"Karaoke word highlight",
+        @"The sung words light one by one. Off, each line lights whole as it starts, as Apple Music does",
+        SGKeyVenmothWordHighlight);
+    highlight.symbol = @"textformat.abc";
     SGModRow *words = SGSwitchRow(@"Word-by-word lyrics",
         @"PwEevee's lyrics keep their lines while EeveeSpotify answers Spotify's own page",
         SGKeyVenmothWordLyrics);
@@ -25,7 +30,7 @@ UIViewController *SGVenmothSettingsPage(void) {
     return [[SGModPage alloc]
         initWithTitle:@"ven's setting"
                 intro:@"The changes in this build, on top of PwEevee and EeveeSpotify. All are on as the build ships."
-             sections:@[SGNotedSection(@"This build", @[launch, footer, words, ownLyrics],
-                          @"The loading screen applies the next time Spotify starts. The footer and the lyrics apply after you restart Spotify.")]
+             sections:@[SGNotedSection(@"This build", @[launch, footer, highlight, words, ownLyrics],
+                          @"The loading screen applies the next time Spotify starts. The footer and the lyrics from PwEevee's sources apply after you restart Spotify. The word highlight applies as soon as the switch is turned.")]
                footer:nil];
 }

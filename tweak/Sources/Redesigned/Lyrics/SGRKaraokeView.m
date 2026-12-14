@@ -6,8 +6,10 @@
 // Only words the source timed are swept. A line timed by the line lights up whole as it starts, as
 // Apple Music lights such a line, unless the Lyrics page's "Simulate word-by-word timing" asks for
 // its estimated words to be swept; lyrics with no timing at all are shown as plain text, every line
-// lit, nothing following the clock.
+// lit, nothing following the clock. "ven's setting › Karaoke word highlight" turns the sweep off
+// altogether, and every line then lights whole.
 #import "Core/SGCore.h"
+#import "Shared/Venmoth/Venmoth.h"
 #import "Settings/SGPageStyle.h"
 #import "SGRKaraokeView.h"
 #import "LyricsText.h"
@@ -741,8 +743,9 @@ static const CGFloat kTranslationLit = 0.6;
 }
 
 // When a run of the line lights up whole, or NAN to sweep it: only words the source timed are swept,
-// unless the estimate is asked for.
+// unless the estimate is asked for, and no run is swept while the word highlight is switched off.
 static double wholeFrom(SGKaraokeLine *run, BOOL sweepsEstimates) {
+    if (!SGEnabled(SGKeyVenmothWordHighlight)) return run.start;
     if (run.timing == SGKaraokeTimingWords || (run.timing == SGKaraokeTimingLine && sweepsEstimates)) return NAN;
     return run.start;
 }
@@ -1165,6 +1168,8 @@ typedef struct {
     NSInteger _reported;
     CFTimeInterval _clockTime;
     BOOL _sweepsEstimates;   // the Lyrics page's "Simulate word-by-word timing", read once like the credit
+    BOOL _wordHighlight;     // "ven's setting › Karaoke word highlight", checked again while the lines are up
+    NSUInteger _switchCheck;   // ticks since the switch was last read
     BOOL _plain;             // the song has no timing at all: every line lit, nothing follows the clock
     BOOL _linesDirty;        // a source has new lines for this track; keep the old ones until they are here
     BOOL _lineSwap;          // new lines are being measured over the old ones, which stay on screen
@@ -1214,6 +1219,7 @@ typedef struct {
     _credit.hidden = YES;
     _crediting = SGFlag(SGKeyLyricsCredit, NO);
     _sweepsEstimates = SGFlag(SGKeyLyricsSimulateWords, NO);
+    _wordHighlight = SGEnabled(SGKeyVenmothWordHighlight);
     [self addSubview:_credit];
     [self addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped:)]];
     [self addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(held:)]];
@@ -2108,6 +2114,16 @@ static BOOL lyricsAreForeign(NSArray<SGKaraokeLine *> *lines, NSString *language
 }
 
 - (void)tick {
+    // "ven's setting › Karaoke word highlight": the page is a screen away, so the answer is asked for
+    // again every twenty frames. A turn builds the line views again, which is where the sweep is set.
+    if (!_sample && ++_switchCheck % 20 == 0) {
+        BOOL highlight = SGEnabled(SGKeyVenmothWordHighlight);
+        if (highlight != _wordHighlight) {
+            _wordHighlight = highlight;
+            SGLog(@"karaoke: word highlight %@", highlight ? @"on" : @"off");
+            [self rebuild];
+        }
+    }
     NSString *track = _sample ? _track : SGKaraokePlayingTrack();
     if (!_sample && !(track == _track || [track isEqualToString:_track])) {
         SGLog(@"karaoke: page shows track %@, lyrics %@", track, SGKaraokeLinesForTrack(track) ? @"captured" : @"not captured yet");
