@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   dylib:
-    runs-on: macOS-15
+    runs-on: macos-latest
     timeout-minutes: 40
 
     steps:
