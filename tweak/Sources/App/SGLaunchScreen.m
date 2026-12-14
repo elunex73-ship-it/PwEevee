@@ -43,13 +43,11 @@ static NSInteger visibleChildren(UIView *view) {
     return count;
 }
 
-static UIColor *litRed(void) { return [UIColor colorWithRed:0.980 green:0.137 blue:0.231 alpha:1]; }        // #FA233B
-static UIColor *dimRed(void) { return [UIColor colorWithRed:0.196 green:0.067 blue:0.098 alpha:1]; }         // a dark #FA233B
-static UIColor *pinkRed(void) { return [UIColor colorWithRed:0.984 green:0.361 blue:0.455 alpha:1]; }        // #FB5C74
+static UIColor *litGreen(void) { return [UIColor colorWithRed:0.118 green:0.843 blue:0.376 alpha:1]; }      // #1ED760
+static UIColor *dimGreen(void) { return [UIColor colorWithRed:0.051 green:0.216 blue:0.125 alpha:1]; }       // a dark #1ED760
 
-// Apple Music's mark, the app's own note set into SGLaunchMarkImage.h: the white note on the red to pink
-// gradient, in the rounded square the icon wears. The note struck below is only the fallback for a build
-// that lost the picture.
+// Spotify's own mark, drawn by the logo's path into SGLaunchMarkImage.h: the green disc and the three
+// black arcs. The hand-struck arcs below are only the fallback for a build that lost the picture.
 static UIImage *markImage(void) {
     static UIImage *image;
     static dispatch_once_t once;
@@ -68,35 +66,25 @@ static void drawMark(CGContextRef ctx, CGRect rect) {
         [image drawInRect:circle];
         return;
     }
-    // The rounded square, red into pink on the diagonal, as the icon has it.
-    UIBezierPath *square = [UIBezierPath bezierPathWithRoundedRect:circle cornerRadius:side * 0.2237];
-    CGContextSaveGState(ctx);
-    [square addClip];
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    NSArray *colours = @[(id)pinkRed().CGColor, (id)litRed().CGColor];
-    CGGradientRef gradient = CGGradientCreateWithColors(space, (__bridge CFArrayRef)colours, NULL);
-    CGContextDrawLinearGradient(ctx, gradient, CGPointMake(CGRectGetMinX(circle), CGRectGetMinY(circle)),
-                                CGPointMake(CGRectGetMaxX(circle), CGRectGetMaxY(circle)), 0);
-    CGGradientRelease(gradient);
-    CGColorSpaceRelease(space);
-    CGContextRestoreGState(ctx);
-    // The note: two noteheads, a stem up from each, and the beam that joins the stems. Shares of the
-    // square's side, from its top-left corner.
-    CGContextSetFillColorWithColor(ctx, UIColor.whiteColor.CGColor);
-    CGContextSetStrokeColorWithColor(ctx, UIColor.whiteColor.CGColor);
-    CGContextSetLineWidth(ctx, side * 0.055);
-    CGContextSetLineCap(ctx, kCGLineCapButt);
-    for (int i = 0; i < 2; i++) {
-        CGFloat cx = circle.origin.x + (i ? 0.655 : 0.355) * side;
-        CGFloat cy = circle.origin.y + (i ? 0.700 : 0.760) * side;
-        CGContextFillEllipseInRect(ctx, CGRectMake(cx - side * 0.098, cy - side * 0.072, side * 0.196, side * 0.144));
-        CGContextMoveToPoint(ctx, cx + side * 0.083, cy);
-        CGContextAddLineToPoint(ctx, cx + side * 0.083, circle.origin.y + 0.250 * side);
+    CGContextSetFillColorWithColor(ctx, litGreen().CGColor);
+    CGContextFillEllipseInRect(ctx, circle);
+    CGContextSetStrokeColorWithColor(ctx, UIColor.blackColor.CGColor);
+    CGContextSetLineCap(ctx, kCGLineCapRound);
+    CGContextSetLineWidth(ctx, side * 0.075);
+    // Each arc is a curve across the disc that bows up, the longest on top and the shortest at the
+    // bottom. The numbers are shares of the disc's side, from its top-left corner: start, the point
+    // the curve bends toward, and end.
+    static const CGFloat arcs[3][6] = {
+        {0.175, 0.375, 0.500, 0.155, 0.825, 0.375},
+        {0.255, 0.545, 0.500, 0.365, 0.745, 0.545},
+        {0.325, 0.705, 0.500, 0.555, 0.675, 0.705},
+    };
+    for (int i = 0; i < 3; i++) {
+        CGContextMoveToPoint(ctx, circle.origin.x + arcs[i][0] * side, circle.origin.y + arcs[i][1] * side);
+        CGContextAddQuadCurveToPoint(ctx, circle.origin.x + arcs[i][2] * side, circle.origin.y + arcs[i][3] * side,
+                                     circle.origin.x + arcs[i][4] * side, circle.origin.y + arcs[i][5] * side);
         CGContextStrokePath(ctx);
     }
-    CGContextMoveToPoint(ctx, circle.origin.x + 0.355 * side, circle.origin.y + 0.300 * side);
-    CGContextAddLineToPoint(ctx, circle.origin.x + 0.738 * side, circle.origin.y + 0.230 * side);
-    CGContextStrokePath(ctx);
 }
 
 @interface SGLaunchMark : UIView
@@ -121,10 +109,10 @@ static void drawMark(CGContextRef ctx, CGRect rect) {
     NSMutableArray<UIView *> *blocks = [NSMutableArray arrayWithCapacity:kBlocks];
     for (NSInteger i = 0; i < kBlocks; i++) {
         UIView *block = [UIView new];
-        block.backgroundColor = dimRed();
+        block.backgroundColor = dimGreen();
         block.layer.cornerRadius = 1.5;
         block.layer.cornerCurve = kCACornerCurveContinuous;
-        block.layer.shadowColor = litRed().CGColor;
+        block.layer.shadowColor = litGreen().CGColor;
         block.layer.shadowOffset = CGSizeZero;
         block.layer.shadowRadius = 7;
         block.layer.shadowOpacity = 0;
@@ -152,7 +140,7 @@ static void drawMark(CGContextRef ctx, CGRect rect) {
     for (NSInteger i = 0; i < _blocks.count; i++) {
         UIView *block = _blocks[i];
         BOOL lit = i < last;
-        UIColor *colour = lit ? litRed() : dimRed();
+        UIColor *colour = lit ? litGreen() : dimGreen();
         if (![block.backgroundColor isEqual:colour]) block.backgroundColor = colour;
         BOOL glow = _progress > 0 && _progress < 1 && i == last;
         block.layer.shadowOpacity = glow ? 0.95 : (lit ? 0.35 : 0);
