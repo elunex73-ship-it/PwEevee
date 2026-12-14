@@ -2,20 +2,51 @@ name: Build tweak dylib
 
 # Builds spotifyglass.dylib alone, for swapping into an existing PwEevee IPA. The app-level
 # pipeline needs a decrypted Spotify base; this does not.
+#
+# Start it by hand (Actions -> Build tweak dylib -> Run workflow) or by pushing a tag.
+# The runner label is an input, so the pool can change without a new commit. Labels come from
+# https://github.com/actions/runner-images (macos-latest is macOS 26 arm64 as of December 2026).
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS runner label"
+        required: true
+        type: choice
+        default: macos-latest
+        options:
+          - macos-latest
+          - macos-26
+          - macos-15
+          - macos-15-intel
+          - macos-26-intel
+  push:
+    tags:
+      - "v*"
 
 permissions:
   contents: read
 
+# One run per ref, and a newer run never kills a running one. A job cancelled with no step
+# started was not cancelled from this file: nothing here cancels, and the timeout only counts
+# after a runner starts the job.
+concurrency:
+  group: tweak-dylib-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   dylib:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 40
 
     steps:
       - uses: actions/checkout@v5
+
+      - name: Say which runner this is
+        run: |
+          echo "label: ${{ inputs.runner || 'macos-latest' }}"
+          echo "machine: $(uname -m) $(sw_vers -productVersion)"
 
       - name: Xcode
         uses: maxim-lobanov/setup-xcode@v1

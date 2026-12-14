@@ -33,9 +33,10 @@ on:
 permissions:
   contents: read
 
+# A newer run waits for the old one. It never cancels a job that is already building.
 concurrency:
   group: build-ipa-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   THEOS: ${{ github.workspace }}/theos
