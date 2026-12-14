@@ -742,12 +742,14 @@ static const CGFloat kTranslationLit = 0.6;
     return [[SGRKaraokeSweep alloc] initWithWords:views wholeFrom:start];
 }
 
-// When a run of the line lights up whole, or NAN to sweep it: only words the source timed are swept,
-// unless the estimate is asked for, and no run is swept while the word highlight is switched off.
+// When a run of the line lights up whole, or NAN to sweep it. With the word highlight on, every run
+// with any timing is swept: a run the source timed only by its line has its words estimated across the
+// line's own time (Shared/Lyrics/KaraokeTiming.m), so a song the source did not word-time still lights
+// word by word. Off, nothing is swept and each line lights whole as it starts.
 static double wholeFrom(SGKaraokeLine *run, BOOL sweepsEstimates) {
     if (!SGEnabled(SGKeyVenmothWordHighlight)) return run.start;
-    if (run.timing == SGKaraokeTimingWords || (run.timing == SGKaraokeTimingLine && sweepsEstimates)) return NAN;
-    return run.start;
+    if (run.timing == SGKaraokeTimingWords || run.timing == SGKaraokeTimingLine) return NAN;
+    return run.start;   // no timing at all: plain text, every line lit
 }
 
 - (instancetype)initWithLine:(SGKaraokeLine *)line width:(CGFloat)width style:(SGRKaraokeStyle *)style under:(SGRKaraokeLineView *)under
@@ -2089,13 +2091,6 @@ static BOOL lyricsAreForeign(NSArray<SGKaraokeLine *> *lines, NSString *language
     }
 }
 
-// "ven's setting › Lyrics timing": the milliseconds the lines are moved against the voice. Every
-// phone, and every pair of headphones, plays the sound a little after the position it reports, and
-// this is the one offset that makes the sweep land on the word being heard.
-static double lyricsOffsetMs(void) {
-    return (double)SGInt(SGKeyVenmothLyricsOffset, 0);
-}
-
 // The player's position run on by the frame times the display will show and eased toward each new
 // reading, so the sweep follows neither the callback's jitter nor the small jumps of the core's
 // corrections. A seek or a new track is too far off to ease and is taken at once.
@@ -2117,7 +2112,7 @@ static double lyricsOffsetMs(void) {
     _clock = raw < 0 || fabs(error) > kClockSnapMs ? reported : predicted + error * kClockPull;
     _reported = raw;
     _clockTime = shown;
-    return _clock - lyricsOffsetMs();
+    return _clock;
 }
 
 - (void)tick {
