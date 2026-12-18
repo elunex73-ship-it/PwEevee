@@ -35,7 +35,7 @@ static UIView *newShape(SGRGlassMode mode) {
 
 #pragma mark - inside a control
 
-static char kInsideModeKey, kFilmKey, kFilmWashKey, kBorderKey;
+static char kInsideModeKey, kFilmKey, kFilmWashKey, kBorderKey, kSheenKey, kRevealKey;
 
 // The warm film every glass shape shares (prominent shapes get a stronger mix), inside the effect's own
 // content view so the corners clip it. It is deliberately not conditional: the 3.6 glass is one material.
@@ -71,6 +71,37 @@ static void keepFilm(UIView *shape, BOOL prominent, SGRGlassMode mode) {
     if (!CGRectEqualToRect(wash.frame, film.bounds)) {
         wash.frame = film.bounds;
         wash.cornerRadius = film.layer.cornerRadius;
+    }
+}
+
+// The specular sheen: a band of soft white light along the top of the glass, fading out down the shape,
+// so the material reads as a lit surface rather than a flat wash. It sits above the warm film in the
+// same content view, so the capsule's corners clip it the same way.
+static void keepSheen(UIView *shape, BOOL prominent, SGRGlassMode mode) {
+    if (mode == SGRGlassModeSolid) return;
+    UIView *content = [shape isKindOfClass:UIVisualEffectView.class] ? ((UIVisualEffectView *)shape).contentView : shape;
+    CAGradientLayer *sheen = objc_getAssociatedObject(shape, &kSheenKey);
+    if (!sheen) {
+        sheen = [CAGradientLayer layer];
+        sheen.startPoint = CGPointMake(0.5, 0);
+        sheen.endPoint = CGPointMake(0.5, 1);
+        sheen.colors = @[
+            (id)[UIColor colorWithWhite:1 alpha:prominent ? 0.30 : 0.20].CGColor,
+            (id)[UIColor colorWithWhite:1 alpha:prominent ? 0.08 : 0.05].CGColor,
+            (id)[UIColor colorWithWhite:1 alpha:0].CGColor,
+        ];
+        sheen.locations = @[@0, @0.45, @1];
+        sheen.cornerCurve = kCACornerCurveContinuous;
+        sheen.masksToBounds = YES;
+        objc_setAssociatedObject(shape, &kSheenKey, sheen, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (sheen.superlayer != content.layer) [content.layer addSublayer:sheen];
+    if (!CGRectEqualToRect(sheen.frame, content.bounds)) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        sheen.frame = content.bounds;
+        sheen.cornerRadius = MIN(content.bounds.size.width, content.bounds.size.height) / 2;
+        [CATransaction commit];
     }
 }
 
@@ -112,6 +143,21 @@ static UIView *glassInside(UIView *control, const void *key, CGSize size, BOOL c
     border.frame = bounds;
     border.path = [UIBezierPath bezierPathWithRoundedRect:bounds cornerRadius:MIN(size.width, size.height) / 2].CGPath;
     keepFilm(shape, prominent, mode);
+    keepSheen(shape, prominent, mode);
+    // A glass shape that has a size for the first time eases in, so buttons and pills arrive smoothly
+    // instead of snapping onto the screen. A solid shape is left alone: SGRShowGlass fades it by alpha.
+    if ([shape isKindOfClass:UIVisualEffectView.class] && !objc_getAssociatedObject(shape, &kRevealKey)
+        && size.width > 0 && size.height > 0) {
+        objc_setAssociatedObject(shape, &kRevealKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (SGRReduceMotion()) {
+            shape.alpha = 1;
+        } else {
+            shape.alpha = 0;
+            [UIView animateWithDuration:0.34 delay:0
+                                options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseOut
+                             animations:^{ shape.alpha = 1; } completion:nil];
+        }
+    }
     CGPoint middle = CGPointMake(CGRectGetMidX(control.bounds), CGRectGetMidY(control.bounds));
     if (!CGPointEqualToPoint(shape.center, middle)) shape.center = middle;
     return shape;
