@@ -374,8 +374,9 @@ static BOOL textIsEeveeLyrics(NSString *text) {
     return [text caseInsensitiveCompare:@"Custom lyrics view"] == NSOrderedSame;
 }
 
-// The pill itself. The caller uses its arranged row item for positioning, but keeps only this view's
-// subtree out of Connect's isolation pass, so a shared row item cannot preserve Connect's label too.
+// The pill itself. The footer hides it now: its own lyrics glyph opens the redesign's karaoke lines,
+// and the three glyphs keep the Music app's spread. The view stays found and identified so a build
+// that shows it in another mode still has it put away.
 // The redesign's own lyrics glyph is only 44pt wide and is not mistaken for the pill.
 static UIView *footerEeveeLyricsPill(UIView *host) {
     __block UIView *match = nil;
@@ -397,6 +398,24 @@ static UIView *footerEeveeLyricsPill(UIView *host) {
             || textIsEeveeLyrics(text)) match = view;
     });
     return match;
+}
+
+// Puts EeveeSpotify's own lyrics pill away: the redesign's lyrics glyph opens its karaoke lines
+// instead, and the three glyphs keep the Music app's spread. The pill's row item goes with it unless
+// that item also holds one of the footer's own controls. Answers NO when the footer has no pill.
+static BOOL hideEeveeLyricsPill(UIView *host) {
+    UIView *pill = footerEeveeLyricsPill(host);
+    if (!pill) return NO;
+    UIView *item = arrangedAround(pill, host);
+    BOOL shared = NO;
+    if (item) {
+        for (NSString *identifier in @[@"Components.ConnectButtonOutputSwitcher", @"QueueButtonNowPlaying", @"ShareButtonNowPlayingView"]) {
+            if (SGRFindByIdentifier(item, identifier, NULL)) { shared = YES; break; }
+        }
+    }
+    if (item && !shared) SGRPlayerVanish(item);
+    SGRPlayerVanish(pill);
+    return YES;
 }
 
 static UIView *connectGlyphIn(UIView *holder) {
@@ -671,26 +690,13 @@ static void lowerRow(UIView *row) {
     SGRPlayerVanish(sharedBy);
     SGRPlayerVanish(arrangedAround(sharedBy, host));
 
-    // With EeveeSpotify's wide custom lyrics pill in the middle, keep that pill where it is and spread
-    // the redesign's three glyphs around it: lyrics left, Connect in the clear space before the pill,
-    // queue far right.
-    UIView *eeveePillView = footerEeveeLyricsPill(host);
-    UIView *eeveePillItem = arrangedAround(eeveePillView, host) ?: eeveePillView;
-    BOOL eeveePill = eeveePillView != nil;
-    CGRect eeveePillFrame = eeveePillItem ? [eeveePillItem convertRect:eeveePillItem.bounds toView:host] : CGRectZero;
-    // Move Connect to the clear space before the pill. The minimum keeps room for the lyrics glyph on
-    // a narrow phone; the pill's own frame keeps longer translations clear of Connect.
-    CGFloat lyricX = eeveePill ? (width < 360 ? 0.07 : 0.09) : kLeading;
-    CGFloat minConnect = width < 360 ? 0.23 : 0.17;
-    CGFloat connectX = eeveePill ? MIN(kMiddle, MAX(minConnect, (CGRectGetMinX(eeveePillFrame) - 30) / width)) : kMiddle;
-    CGFloat queueX = eeveePill ? (width < 360 ? 0.90 : 0.92) : kTrailing;
-    if (eeveePill) {
-        CGFloat connectLeft = connectX * width - 22;
-        if (lyricX * width + 22 > connectLeft - 8)
-            lyricX = MAX(0.05, (connectLeft - 30) / width);
-        CGFloat pillRight = CGRectGetMaxX(eeveePillFrame);
-        if (queueX * width - 24 < pillRight + 8) queueX = MIN(0.95, (pillRight + 32) / width);
-    }
+    // EeveeSpotify's wide "Custom lyrics view" pill sat in the middle of the row, over the glyphs'
+    // own places, and it opened EeveeSpotify's lyrics rather than the redesign's lines. The row is
+    // the Music app's three glyphs again, spread the way 3.1 had them: lyrics left, Connect in the
+    // middle, queue right (issue #15 is fixed by the pill going). The lyrics glyph is the way to the
+    // redesign's karaoke lines (PlayerLyrics.x), which sweep the words as they are sung.
+    BOOL eeveePill = hideEeveeLyricsPill(host);
+    CGFloat lyricX = kLeading, connectX = kMiddle, queueX = kTrailing;
     SGRGlyphButton *lyrics = lyricsGlyphIn(host);
     lyrics.bounds = CGRectMake(0, 0, 44, 44);
     lyrics.center = CGPointMake(round(width * (rtl ? 1 - lyricX : lyricX)), middleY);
@@ -702,8 +708,8 @@ static void lowerRow(UIView *row) {
     CGFloat connectFrom = -1;
     if (deviceBySave) {
         // The device picker is in the title row now. Leave Connect in the tree, hidden, so the glyph's
-        // tap can still fire its own output-switcher action; the Eevee pill keeps the middle.
-        hideFooterConnect(host, eeveePillView);
+        // tap can still fire its own output-switcher action.
+        hideFooterConnect(host, nil);
     } else {
         restoreFooterConnect(host);
         connect = SGRFindByIdentifier(host, @"Components.ConnectButtonOutputSwitcher", &kConnectKey);
@@ -733,15 +739,15 @@ static void lowerRow(UIView *row) {
     lowerRow(host);
     if (!deviceBySave) {
         coverConnect(arrangedAround(connect, host), glyph);
-        isolateConnectGlyph(connect, glyph, host, eeveePillView);
+        isolateConnectGlyph(connect, glyph, host, nil);
     }
     [host bringSubviewToFront:lyrics];
 
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        SGLog(@"redesign player: footer lyrics at %.0f, connect %.0f (%@) to %.0f, queue %.0f to %.0f, Eevee pill %@ at %.0f..%.0f, share %@", lyrics.center.x,
-              connectFrom, glyph ? @"glyph" : @"button", round(width * connectX), queueFrom, round(width * queueX), eeveePill ? @"yes" : @"no",
-              CGRectGetMinX(eeveePillFrame), CGRectGetMaxX(eeveePillFrame), share ? @"gone" : @"not found");
+        SGLog(@"redesign player: footer lyrics at %.0f, connect %.0f (%@) to %.0f, queue %.0f to %.0f, Eevee pill %@, share %@", lyrics.center.x,
+              connectFrom, glyph ? @"glyph" : @"button", round(width * connectX), queueFrom, round(width * queueX),
+              eeveePill ? @"hidden" : @"not found", share ? @"gone" : @"not found");
     });
 }
 %end
@@ -779,20 +785,17 @@ static void styleDJFooter(UIViewController *unit) {
     UIView *sharedBy = SGRFindByIdentifier(host, @"Components.UI.SharedByChip", &kSharedByKey);
     SGRPlayerVanish(sharedBy);
     SGRPlayerVanish(arrangedAround(sharedBy, host));
-    UIView *eeveePillView = footerEeveeLyricsPill(host);
-    UIView *eeveePillItem = arrangedAround(eeveePillView, host) ?: eeveePillView;
-    BOOL eeveePill = eeveePillView != nil;
-    CGRect eeveePillFrame = eeveePillItem ? [eeveePillItem convertRect:eeveePillItem.bounds toView:host] : CGRectZero;
-    CGFloat lyricX = eeveePill ? (width < 360 ? 0.07 : 0.09) : kLeading;
+    // DJ or not, the row keeps the three glyphs' even spread; EeveeSpotify's pill goes.
+    BOOL eeveePill = hideEeveeLyricsPill(host);
+    CGFloat lyricX = kLeading;
     BOOL deviceBySave = deviceGlyphVisible();
     UIView *connect = SGRFindByIdentifier(host, @"Components.ConnectButtonOutputSwitcher", &kConnectKey);
     UIView *glyph = nil;
     if (deviceBySave) {
-        hideFooterConnect(host, eeveePillView);
+        hideFooterConnect(host, nil);
     } else {
         restoreFooterConnect(host);
-        CGFloat minConnect = width < 360 ? 0.23 : 0.17;
-        CGFloat connectX = eeveePill ? MIN(kMiddle, MAX(minConnect, (CGRectGetMinX(eeveePillFrame) - 30) / width)) : kMiddle;
+        CGFloat connectX = kMiddle;
         [connect layoutIfNeeded];
         glyph = connectGlyphIn(connect);
         if (glyph) {
@@ -810,7 +813,7 @@ static void styleDJFooter(UIViewController *unit) {
     // must not hide.
     if (!deviceBySave) {
         sg_footerKeepLabels = dj;
-        isolateConnectGlyph(connect, glyph, host, eeveePillView);
+        isolateConnectGlyph(connect, glyph, host, nil);
         sg_footerKeepLabels = nil;
     }
     [host bringSubviewToFront:lyrics];
@@ -820,7 +823,7 @@ static void styleDJFooter(UIViewController *unit) {
     dispatch_once(&once, ^{
         SGLog(@"redesign player: DJ footer keeps %@, Share hidden, Connect %@, lyrics at %.0f of %.0f, Eevee pill %@",
               dj ? @"its DJ button" : @"the DJ button (not found by name)", deviceBySave ? @"by the save button" : glyph ? @"glyph" : @"not found",
-              lyrics.center.x, width, eeveePill ? @"yes" : @"no");
+              lyrics.center.x, width, eeveePill ? @"hidden" : @"not found");
     });
 }
 
