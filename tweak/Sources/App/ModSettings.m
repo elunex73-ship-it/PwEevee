@@ -374,7 +374,7 @@ static BOOL isSettingsRoot(UIViewController *list) {
 
 static UIColor *planBadgeColor(void) {
     if (!SGRedesignedUI()) return SGGreen();
-    NSInteger rgb = SGInt(@"spotifyglass.redesign.accent", 0x37F200);
+    NSInteger rgb = SGInt(@"spotifyglass.redesign.accent", 0xFA243C);
     if (rgb < 0 || rgb > 0xFFFFFF) return SGGreen();
     return [UIColor colorWithRed:((rgb >> 16) & 0xFF) / 255.0
                            green:((rgb >> 8) & 0xFF) / 255.0

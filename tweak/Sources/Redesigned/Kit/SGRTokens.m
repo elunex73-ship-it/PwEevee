@@ -26,20 +26,20 @@ static const NSTimeInterval kRespondDuration = 0.4, kExitDuration = 0.26;
 static const CGFloat kRespondDamping = 0.78, kExitDamping = 1;
 
 UIColor *SGRPrimary(void) {
-    return SGPaletteCream();
+    return UIColor.whiteColor;
 }
 
 UIColor *SGRSecondary(void) {
-    return [UIColor colorWithRed:0xF8/255.0 green:0xF2/255.0 blue:0xE7/255.0 alpha:SGRIncreaseContrast() ? 0.84 : 0.68];
+    return [UIColor colorWithRed:0xEB/255.0 green:0xEB/255.0 blue:0xF5/255.0 alpha:SGRIncreaseContrast() ? 0.85 : 0.6];
 }
 
 UIColor *SGRTertiary(void) {
-    return [UIColor colorWithRed:0xF8/255.0 green:0xF2/255.0 blue:0xE7/255.0 alpha:SGRIncreaseContrast() ? 0.64 : 0.44];
+    return [UIColor colorWithRed:0xEB/255.0 green:0xEB/255.0 blue:0xF5/255.0 alpha:SGRIncreaseContrast() ? 0.6 : 0.35];
 }
 
 // Read per call: the accent is stored as it is picked, and the colour row reads it the same way.
 UIColor *SGRAccent(void) {
-    return SGRAccentColor() ?: [UIColor colorWithRed:0xFF / 255.0 green:0xB2 / 255.0 blue:0x5C / 255.0 alpha:1];
+    return SGRAccentColor() ?: [UIColor colorWithRed:0xFA / 255.0 green:0x24 / 255.0 blue:0x3C / 255.0 alpha:1];
 }
 
 NSInteger SGRAccentRGB(void) {
@@ -51,27 +51,27 @@ NSInteger SGRAccentRGB(void) {
 NSString *const SGRPlainCheckIdentifier = @"sg.plaincheck";
 
 UIColor *SGRNeutralField(void) {
-    return SGPaletteInk();
+    return UIColor.blackColor;
 }
 
 UIColor *SGRSolidGlassFill(void) {
-    return [UIColor colorWithRed:1 green:0.94 blue:0.86 alpha:0.16];
+    return [UIColor colorWithWhite:1 alpha:0.16];
 }
 
 UIColor *SGRHairline(void) {
-    return [UIColor colorWithRed:1 green:0.94 blue:0.86 alpha:SGRIncreaseContrast() ? 0.24 : 0.13];
+    return [UIColor colorWithWhite:1 alpha:SGRIncreaseContrast() ? 0.28 : 0.16];
 }
 
 UIColor *SGRWarmAmber(void) {
-    return SGPaletteWarmAmber();
+    return [UIColor colorWithRed:1 green:0.99 blue:0.98 alpha:1];
 }
 
 UIColor *SGRWarmLavender(void) {
-    return SGPaletteWarmLavender();
+    return [UIColor colorWithRed:0.86 green:0.88 blue:0.96 alpha:1];
 }
 
 UIColor *SGRWarmBorder(void) {
-    return SGPaletteWarmBorder();
+    return [UIColor colorWithWhite:1 alpha:UIAccessibilityDarkerSystemColorsEnabled() ? 0.32 : 0.15];
 }
 
 void SGRWarmWashSetColors(CAGradientLayer *wash, CGFloat amberAlpha, CGFloat lavenderAlpha) {
@@ -93,7 +93,10 @@ CAGradientLayer *SGRWarmWashLayer(void) {
 UIColor *SGRElevated(UIColor *field) {
     CGFloat r = 0, g = 0, b = 0, a = 1;
     if (![field getRed:&r green:&g blue:&b alpha:&a]) return [UIColor colorWithWhite:1 alpha:0.08];
-    // 10% towards white keeps a card on a black field clear of the greys SGRAmoled.x turns black.
+    // A near-black field takes the system elevated surface instead of a grey lift.
+    if (r < 0.02 && g < 0.02 && b < 0.02) {
+        return [UIColor colorWithRed:0x1C/255.0 green:0x1C/255.0 blue:0x1E/255.0 alpha:1];
+    }
     CGFloat lift = 0.10;
     return [UIColor colorWithRed:r + (1 - r) * lift green:g + (1 - g) * lift blue:b + (1 - b) * lift alpha:1];
 }

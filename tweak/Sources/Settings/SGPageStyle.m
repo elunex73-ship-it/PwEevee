@@ -89,7 +89,7 @@ static BOOL lookBlack(void) {
 UIColor *SGGreen(void) {
     if (lookAccent()) return lookAccent();
     return SGRedesignedUI()
-        ? SGPaletteWarmAmber()
+        ? [UIColor colorWithRed:0xFA/255.0 green:0x24/255.0 blue:0x3C/255.0 alpha:1]
         : [UIColor colorWithRed:0x1E/255.0 green:0xD7/255.0 blue:0x60/255.0 alpha:1];
 }
 UIColor *SGAccentMark(void) { return SGGreen(); }
