@@ -72,7 +72,10 @@ BOOL SGRPlayerCenteredFooter(void) {
 }
 
 void SGRPlayerRefreshFooter(void) {
-    refreshFooter();
+    // Let the switch finish its own change first, then lay the footer out again.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        refreshFooter();
+    });
 }
 
 @interface SGRFooterStateWatcher : NSObject <SGPlayerStateObserver>
@@ -386,10 +389,11 @@ static BOOL textIsEeveeLyrics(NSString *text) {
 // and the three glyphs keep the Music app's spread. The view stays found and identified so a build
 // that shows it in another mode still has it put away.
 // The redesign's own lyrics glyph is only 44pt wide and is not mistaken for the pill.
-static UIView *footerEeveeLyricsPill(UIView *host) {
+static UIView *footerEeveeLyricsPillIn(UIView *host, BOOL includeHidden) {
     __block UIView *match = nil;
     SGForEachView(host, ^(UIView *view) {
-        if (match || view.hidden || view.alpha < 0.01 || view.bounds.size.width < 60) return;
+        if (match || view.bounds.size.width < 60) return;
+        if (!includeHidden && (view.hidden || view.alpha < 0.01)) return;
         NSString *text = nil;
         if ([view isKindOfClass:UILabel.class]) text = ((UILabel *)view).text;
         else if ([view isKindOfClass:UIButton.class]) {
@@ -408,14 +412,30 @@ static UIView *footerEeveeLyricsPill(UIView *host) {
     return match;
 }
 
+static UIView *footerEeveeLyricsPill(UIView *host) {
+    return footerEeveeLyricsPillIn(host, NO);
+}
+
 // Puts EeveeSpotify's own lyrics pill away: the redesign's lyrics glyph opens its karaoke lines
 // instead, and the three glyphs keep the Music app's spread. The pill's row item goes with it unless
 // that item also holds one of the footer's own controls. Answers NO when the footer has no pill.
+static char kFooterPillHiddenKey;
 static __weak UIView *sg_eeveePillItem, *sg_eeveePillView;
+
+static void footerHidePillView(UIView *view) {
+    if (!view) return;
+    objc_setAssociatedObject(view, &kFooterPillHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    SGRPlayerVanish(view);
+}
 
 static BOOL hideEeveeLyricsPill(UIView *host) {
     UIView *pill = sg_eeveePillView.window ? (sg_eeveePillView.superview ? sg_eeveePillView : nil) : nil;
     if (!pill || ![pill isDescendantOfView:host]) pill = footerEeveeLyricsPill(host);
+    if (!pill) {
+        // The switch can be turned off again while the pill is already put away.
+        pill = footerEeveeLyricsPillIn(host, YES);
+        if (pill && !objc_getAssociatedObject(pill, &kFooterPillHiddenKey) && pill.alpha > 0.01) return NO;
+    }
     if (!pill) return NO;
     UIView *item = arrangedAround(pill, host);
     BOOL shared = NO;
@@ -426,25 +446,26 @@ static BOOL hideEeveeLyricsPill(UIView *host) {
     }
     sg_eeveePillView = pill;
     sg_eeveePillItem = (!shared && item) ? item : nil;
-    if (item && !shared) SGRPlayerVanish(item);
-    SGRPlayerVanish(pill);
+    if (item && !shared) footerHidePillView(item);
+    footerHidePillView(pill);
     return YES;
 }
 
-// Ven's Tweak switch off: bring EeveeSpotify's lyrics pill back.
+// Ven's Tweak switch off: bring EeveeSpotify's lyrics pill back. Only views this tweak put
+// away are restored; a pill that EeveeSpotify hid itself stays hidden.
 static void restoreEeveeLyricsPill(UIView *host) {
-    UIView *pill = sg_eeveePillView, *item = sg_eeveePillItem;
+    UIView *pill = sg_eeveePillView;
     if (pill && ![pill isDescendantOfView:host]) pill = nil;
+    if (!pill) pill = footerEeveeLyricsPillIn(host, YES);
+    UIView *item = sg_eeveePillItem;
+    if (!item && pill) item = arrangedAround(pill, host);
     if (item && ![item isDescendantOfView:host]) item = nil;
-    if (item) {
-        item.alpha = 1;
-        item.userInteractionEnabled = YES;
-        item.accessibilityElementsHidden = NO;
-    }
-    if (pill) {
-        pill.alpha = 1;
-        pill.userInteractionEnabled = YES;
-        pill.accessibilityElementsHidden = NO;
+    for (UIView *view in @[item ?: UIView.new, pill ?: UIView.new]) {
+        if (!objc_getAssociatedObject(view, &kFooterPillHiddenKey)) continue;
+        objc_setAssociatedObject(view, &kFooterPillHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        view.alpha = 1;
+        view.userInteractionEnabled = YES;
+        view.accessibilityElementsHidden = NO;
     }
     sg_eeveePillView = nil;
     sg_eeveePillItem = nil;
@@ -957,8 +978,6 @@ static void styleDJFooter(UIViewController *unit) {
                 refreshFooter();
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)),
                                dispatch_get_main_queue(), ^{ refreshFooter(); });
-            } else {
-                refreshFooter();
             }
         }];
     }
