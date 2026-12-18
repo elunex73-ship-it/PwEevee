@@ -5,6 +5,7 @@
 #import "Settings/SGModPage.h"
 #import "Shared/Venmoth/Venmoth.h"
 #import "Pages.h"
+#import "Settings/SGPageStyle.h"
 #import "VenmothSettings.h"
 
 #define SGKeyVenmothRedesignUI SGKeyRedesign
