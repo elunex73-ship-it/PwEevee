@@ -114,4 +114,10 @@ void SGRPlayerMenuSetBackground(SGRPlayerBackgroundKind kind);
 
 void SGRPlayerVanish(UIView *view);
 
+// Ven's Tweak: the three centered footer glyphs (lyrics, devices, queue) with EeveeSpotify's lyrics
+// pill hidden. Off puts back the old spread around the pill.
+#define SGRKeyVensCenteredButtons @"spotifyglass.vensTweak.centeredButtons"
+BOOL SGRPlayerCenteredFooter(void);
+void SGRPlayerRefreshFooter(void);
+
 UIViewController *SGRPlayerSettingsPage(NSArray<SGModSection *> *more);

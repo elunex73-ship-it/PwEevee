@@ -12,6 +12,7 @@
 #import "Shared/Player/PlayerSettings.h"
 #import "Redesigned/Album/Album.h"
 #import "Redesigned/Artist/Artist.h"
+#import "Redesigned/Player/Player.h"
 #import "Redesigned/Lyrics/Sing.h"
 #import "Shared/Sing/SGSingModel.h"
 #import "Shared/Flags/Flags.h"
@@ -90,6 +91,14 @@ UIViewController *SGModSettingsPage(void) {
     // Opening the page is the only thing that asks; the cache keeps it to once every six hours.
     SGCheckForUpdate();
     NSMutableArray<SGModSection *> *sections = [NSMutableArray array];
+
+    // Ven's Tweak: its switches sit at the very top of the settings list.
+    SGModRow *centeredButtons = SGSwitchRow(@"Three centered buttons",
+        @"Lyrics, devices and queue in the middle of the player footer. Off brings back EeveeSpotify's lyrics pill.",
+        SGRKeyVensCenteredButtons);
+    centeredButtons.symbol = @"ellipsis.circle";
+    centeredButtons.changed = ^(BOOL on) { SGRPlayerRefreshFooter(); };
+    [sections addObject:SGSection(@"Ven's Tweak", @[centeredButtons])];
 
     // What needs saying before anything else: an update, and a signature Spotify will not open.
     NSMutableArray<SGModRow *> *notices = [NSMutableArray array];
