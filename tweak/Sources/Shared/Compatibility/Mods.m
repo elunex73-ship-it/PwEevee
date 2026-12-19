@@ -397,9 +397,6 @@ static NSDictionary *eeveeLyricsDefaults(void) {
     return @{@"romanization": @NO, @"lrclibUrl": @"https://lrclib.net/api",
              @"geniusFallback": @YES, @"showFallbackReasons": @YES, @"hideOnError": @NO};
 }
-static NSDictionary *eeveeKaraokeDefaults(void) {
-    return @{@"enabled": @YES, @"textAlignment": @"center", @"reversedDirection": @NO, @"blurIntensity": @1.5};
-}
 static NSDictionary *eeveeLyricsColorsDefaults(void) {
     return @{@"displayOriginalColors": @YES, @"useStaticColor": @NO, @"staticColor": @"", @"normalizationFactor": @0.5};
 }
@@ -547,51 +544,14 @@ static UIViewController *eeveeLyricsPage(void) {
     SGModRow *hideError = eeveeJSONSwitch(@"Hide lyrics on error", @"Hide the panel instead of showing an error", @"lyricsOptions", @"hideOnError", NO, eeveeLyricsDefaults());
     hideError.visible = ^BOOL { return eeveeLyricsSource() != 4; };
 
-    SGModRow *karaoke = eeveeJSONSwitch(@"Karaoke view", @"Word-by-word custom lyrics view", @"karaokeOptions", @"enabled", YES, eeveeKaraokeDefaults());
-    karaoke.symbol = @"music.mic";
-    karaoke.visible = ^BOOL { NSInteger source = eeveeLyricsSource(); return source != 4 && source != 0; };
-    SGModRow *alignment = eeveeJSONMenu(@"Alignment", @"karaokeOptions", @"textAlignment",
-        @[@"Leading", @"Center", @"Trailing"], @[@"leading", @"center", @"trailing"], @"center", eeveeKaraokeDefaults());
-    alignment.waitsOn = eeveeMirrorKey(@"karaokeOptions", @"enabled");
-    alignment.visible = karaoke.visible;
-    SGModRow *reversed = eeveeJSONSwitch(@"Reversed direction", @"Move the highlight the other way", @"karaokeOptions", @"reversedDirection", NO, eeveeKaraokeDefaults());
-    reversed.waitsOn = alignment.waitsOn;
-    reversed.visible = karaoke.visible;
-    SGModRow *blur = SGSliderRow(@"Blur intensity", @"Blur behind the karaoke lines", 0, 4, 0.1,
-        ^double {
-            id dictionary = eeveeJSONValue(@"karaokeOptions");
-            id value = [dictionary isKindOfClass:NSDictionary.class] ? dictionary[@"blurIntensity"] : nil;
-            return [value isKindOfClass:NSNumber.class] ? [value doubleValue] : 1.5;
-        }, ^(double value) {
-            NSMutableDictionary *dictionary = eeveeJSONDictionary(@"karaokeOptions", eeveeKaraokeDefaults());
-            dictionary[@"blurIntensity"] = @(value);
-            eeveeWriteJSON(@"karaokeOptions", dictionary);
-        }, ^NSString *(double value) { return [NSString stringWithFormat:@"%.1f", value]; });
-    blur.waitsOn = alignment.waitsOn;
-    blur.visible = karaoke.visible;
-    void (^karaokeWrite)(BOOL) = karaoke.changed;
-    karaoke.changed = ^(BOOL value) {
-        if (karaokeWrite) karaokeWrite(value);
-        eeveeUpdateWaits(@[alignment, reversed, blur], value);
-    };
-    SGModRow *reset = eeveeSymbol(SGActionRow(@"Reset karaoke options", nil, ^{
-        eeveeConfirm(@"Reset karaoke options?", @"Alignment, direction and blur return to their defaults.", @"Reset", ^{
-            eeveeWriteJSON(@"karaokeOptions", eeveeKaraokeDefaults());
-            eeveeMirrorSet(@"karaokeOptions", @"enabled", YES);
-            eeveeUpdateWaits(@[alignment, reversed, blur], YES);
-            eeveeRedraw();
-        });
-    }), @"arrow.counterclockwise");
-    reset.color = SGRed();
-    reset.visible = karaoke.visible;
-
+    // EeveeSpotify's custom lyrics view (its karaoke page and the pill in the player footer) is removed.
+    // PwEevee has its own lyrics glyph and lyrics page, so these switches are gone.
     return [[SGModPage alloc] initWithTitle:@"Lyrics"
-        intro:@"These are EeveeSpotify's lyrics and custom lyrics view. They are the same switches its own Lyrics page uses."
+        intro:@"These are EeveeSpotify's lyrics options. They are the same switches its own Lyrics page uses."
         sections:@[
             SGNotedSection(nil, @[doNotReplace], SGRestartNote),
             SGNotedSection(@"Source", @[source, spicy, lrclib], @"SpicyLyrics uses its public template key. LRCLIB's address is checked by EeveeSpotify when it fetches lyrics."),
             SGNotedSection(nil, @[genius, reasons, romanized, hideError], nil),
-            SGNotedSection(@"Custom lyrics view", @[karaoke, alignment, reversed, blur, reset], @"These options live in EeveeSpotify's karaokeOptions group."),
         ] footer:nil];
 }
 
@@ -1573,6 +1533,19 @@ void SGEeveeYieldOnce(void) {
         SGLog(@"eevee: %@ off, PwEevee's %@ decides", yielded[i][0], yielded[i][1]);
         moved = YES;
     }
+    // EeveeSpotify's custom lyrics view is removed: keep its karaoke group off on every launch, so its
+    // footer pill and karaoke page never appear. PwEevee's own lyrics glyph and page replace it.
+    NSMutableDictionary *karaoke = [eeveeJSONDictionary(@"karaokeOptions", nil) mutableCopy];
+    BOOL karaokeOn = [karaoke[@"enabled"] isKindOfClass:NSNumber.class] ? [karaoke[@"enabled"] boolValue] : YES;
+    if (karaokeOn || ![store objectForKey:@"karaokeOptions"]) {
+        karaoke[@"enabled"] = @NO;
+        if (eeveeWriteJSON(@"karaokeOptions", karaoke)) {
+            SGLog(@"eevee: custom lyrics view removed, karaoke off");
+            moved = YES;
+        }
+    }
+    for (NSString *key in @[eeveeMirrorKey(@"karaokeOptions", @"enabled")])
+        [store setBool:NO forKey:key];
     // PwEevee's App icon page owns the icon.
     if ([store objectForKey:@"EeveeSelectedAppIconName"])
         [store removeObjectForKey:@"EeveeSelectedAppIconName"];

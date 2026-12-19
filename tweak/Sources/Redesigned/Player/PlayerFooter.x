@@ -428,27 +428,69 @@ static void footerHidePillView(UIView *view) {
     SGRPlayerVanish(view);
 }
 
+// A glass capsule draws its outline in the layer, and hiding only the label or the pill view can leave
+// that rim behind. Clear the outline and the fill on the view so no empty shape shows.
+static void clearPillOutline(UIView *view) {
+    if (!view) return;
+    view.backgroundColor = UIColor.clearColor;
+    view.layer.backgroundColor = UIColor.clearColor.CGColor;
+    view.layer.borderWidth = 0;
+    view.layer.borderColor = UIColor.clearColor.CGColor;
+    view.layer.shadowOpacity = 0;
+    view.layer.shadowRadius = 0;
+}
+
 static BOOL hideEeveeLyricsPill(UIView *host) {
+    BOOL hid = NO;
     UIView *pill = sg_eeveePillView.window ? (sg_eeveePillView.superview ? sg_eeveePillView : nil) : nil;
     if (!pill || ![pill isDescendantOfView:host]) pill = footerEeveeLyricsPill(host);
     if (!pill) {
         // The switch can be turned off again while the pill is already put away.
         pill = footerEeveeLyricsPillIn(host, YES);
-        if (pill && !objc_getAssociatedObject(pill, &kFooterPillHiddenKey) && pill.alpha > 0.01) return NO;
+        if (pill && !objc_getAssociatedObject(pill, &kFooterPillHiddenKey) && pill.alpha > 0.01) pill = nil;
     }
-    if (!pill) return NO;
-    UIView *item = arrangedAround(pill, host);
-    BOOL shared = NO;
-    if (item) {
-        for (NSString *identifier in @[@"Components.ConnectButtonOutputSwitcher", @"QueueButtonNowPlaying", @"ShareButtonNowPlayingView"]) {
-            if (SGRFindByIdentifier(item, identifier, NULL)) { shared = YES; break; }
+    if (pill) {
+        UIView *item = arrangedAround(pill, host);
+        BOOL shared = NO;
+        if (item) {
+            for (NSString *identifier in @[@"Components.ConnectButtonOutputSwitcher", @"QueueButtonNowPlaying", @"ShareButtonNowPlayingView"]) {
+                if (SGRFindByIdentifier(item, identifier, NULL)) { shared = YES; break; }
+            }
         }
+        sg_eeveePillView = pill;
+        sg_eeveePillItem = (!shared && item) ? item : nil;
+        if (item && !shared) footerHidePillView(item);
+        footerHidePillView(pill);
+        clearPillOutline(pill);
+        hid = YES;
     }
-    sg_eeveePillView = pill;
-    sg_eeveePillItem = (!shared && item) ? item : nil;
-    if (item && !shared) footerHidePillView(item);
-    footerHidePillView(pill);
-    return YES;
+    // Ven's Tweak on: remove EeveeSpotify's custom lyrics control completely. Hide every view the
+    // EeveeSpotify karaoke code made in the footer (pill, capsule, glass background, its outline) and
+    // clear the glass rim on the path up to the footer host.
+    NSMutableArray<UIView *> *marked = [NSMutableArray array];
+    SGForEachView(host, ^(UIView *view) {
+        NSString *name = NSStringFromClass(view.class) ?: @"";
+        NSString *identifier = view.accessibilityIdentifier ?: @"";
+        if ([name containsString:@"Eevee"] || [name containsString:@"Karaoke"] ||
+            [identifier containsString:@"Eevee"] || [identifier containsString:@"Karaoke"])
+            [marked addObject:view];
+    });
+    for (UIView *view in marked) {
+        UIView *item = arrangedAround(view, host);
+        BOOL shared = NO;
+        if (item) {
+            for (NSString *identifier in @[@"Components.ConnectButtonOutputSwitcher", @"QueueButtonNowPlaying", @"ShareButtonNowPlayingView"]) {
+                if (SGRFindByIdentifier(item, identifier, NULL)) { shared = YES; break; }
+            }
+        }
+        if (item && !shared) footerHidePillView(item);
+        if (!shared) {
+            footerHidePillView(view);
+            clearPillOutline(view);
+        }
+        hid = YES;
+    }
+    return hid;
 }
 
 // Ven's Tweak switch off: bring EeveeSpotify's lyrics pill back. Only views this tweak put
